@@ -80,7 +80,7 @@ function sync(){
   const info=pick>=0?cards[p.hand[pick]]:null;
   if(source&&source.hp<=0){source=null;note('移設する晶石を選び直してください')}
   const spell=currentSpell(),freeze=Math.max(0,Math.ceil(p.freeze-game.t));
-  const tip=now<until?message:forming?(held?cards[held.id].name+' → 光る空きマスへ':'青の味方か晶石を選び、空きマスへ。完了で戻る'):source?'移設先の空きマスを選択':aim?'範囲を確認して「発動」':info?(mode?'晶石化 · 耐久'+info.hp+' / ':'')+info.info:
+  const tip=drag?.moved&&spell?dragHelp(spell):now<until?message:forming?(held?cards[held.id].name+' → 光る空きマスへ':'青の味方か晶石を選び、空きマスへ。完了で戻る'):source?'移設先の空きマスを選択':aim?'範囲を確認して「発動」':info?(mode?'晶石化 · 耐久'+info.hp+' / ':'')+info.info:
     selected?describePlan(selected):game.t===0?collection.active.name+' · カードを選び下3列に配置':game.paused?'停止中 · 配置や指示ができます':'味方を選択して移動・防衛・攻撃';
   const cooldown=Math.max(0,Math.ceil(p.swapAt-game.t-1e-8));
   const code=[game.canRedraw(0),game.beforeStart,cooldown,forming,game.canArrange(),p.deck[0],t,wait,cap,Math.floor(p.mana*20),game.paused,game.players[0].base.hp,game.players[1].base.hp,tip,mode,selected?.key,selected?.guard,pick,freeze,!!aim].join('|');
@@ -139,11 +139,11 @@ function draw(){
       ctx.fillRect(x*cw,y*ch,cw,ch);ctx.strokeRect(x*cw+2,y*ch+2,cw-4,ch-4);
     }
   }else if(spell){
-    const center=drag?.moved?cell(drag):aim;
+    const center=drag?.moved?boardCell(drag):aim;
     for(let y=0;y<H;y++)for(let x=0;x<W;x++){
       const u=game.at(x,y);
       const area=spell.radius&&center&&Math.max(Math.abs(x-center.x),Math.abs(y-center.y))<=spell.radius;
-      const valid=source?home(0,y)&&!u:game.validTarget(0,spell.id,u);
+      const valid=source?home(0,y)&&!u:spell.id===18?!!drag?.moved:game.validTarget(0,spell.id,u);
       if(!area&&!valid&&(!source||source!==u))continue;
       ctx.fillStyle=area?'#ff8c2877':'#9c4cff66';
       ctx.strokeStyle=area?'#fff396':'#f6dbff';ctx.lineWidth=2;
@@ -233,13 +233,54 @@ function draw(){
     }
   }
   if(drag?.moved){
-    const {x,y}=cell(drag);
-    ctx.strokeStyle='#fff';ctx.lineWidth=3;ctx.strokeRect(x*cw+2,y*ch+2,cw-4,ch-4);
+    const pos=boardCell(drag);
+    if(!pos)return;
+    const target=drag.lock?.hp>0?drag.lock:null;
+    const pt=target?.screen||{x:X(pos.x),y:Y(pos.y)};
+    ctx.save();
+    ctx.strokeStyle='#092139';ctx.lineWidth=5;
+    ctx.strokeRect(pt.x-cw/2+3,pt.y-ch/2+3,cw-6,ch-6);
+    ctx.strokeStyle=target?'#7bffcc':'#fff';ctx.lineWidth=2;
+    ctx.strokeRect(pt.x-cw/2+3,pt.y-ch/2+3,cw-6,ch-6);
+    ctx.restore();
   }
 }
 function cell(e){
   const r=board.getBoundingClientRect();
   return {x:Math.floor((e.clientX-r.left)/cw),y:Math.floor((e.clientY-r.top)/ch)};
+}
+function boardCell(e){
+  const p=cell(e);
+  return p.x>=0&&p.x<W&&p.y>=0&&p.y<H?p:null;
+}
+function dragHelp(spell){
+  if(!boardCell(drag))return '盤面にドラッグ · 盤外で離すと取消';
+  if(spell.id===15&&!source)return '移設する晶石を指定 → 空きマスへ';
+  if(game.players[0].mana<spell.cost)return 'マナ不足 · 盤外で離すと取消';
+  if(spell.radius||spell.id===18||source||drag.lock?.hp>0)return spell.name+' · 離して発動';
+  return '紫の対象に重ねてください';
+}
+// Track the visible piece, even while its logical tile changes under a still pointer.
+function trackTarget(e,spell){
+  if(!boardCell(e)){drag.lock=null;return}
+  if(spell.radius||spell.id===18||source)return;
+  if(drag.lock&&Math.hypot(e.clientX-drag.lx,e.clientY-drag.ly)<6)return;
+  const u=hit(e);
+  drag.lock=game.validTarget(0,spell.id,u)?u:null;
+  drag.lx=e.clientX;drag.ly=e.clientY;
+}
+function dropSpell(e,d,spell){
+  const pos=boardCell(e);
+  if(!pos){choose(-1);note('発動を取り消しました');return}
+  if(spell.radius||spell.id===18||source){
+    castAt(pos.x,pos.y);return;
+  }
+  const target=d.lock;
+  if(!game.validTarget(0,spell.id,target)||!game.units.includes(target)){
+    note(target?'対象がいなくなりました':spell.kind+'を指定してください');return;
+  }
+  if(spell.id===15){source=target;until=0;return}
+  castAt(target.x,target.y);
 }
 function hit(e){
   const r=board.getBoundingClientRect();
@@ -314,17 +355,26 @@ function tap(e){
   sync();
 }
 document.addEventListener('pointerdown',e=>{
-  if(!e.isPrimary||e.button!==0||$('#panel').open)return;
+  if(!e.isPrimary||e.button!==0||document.querySelector('dialog[open]'))return;
   const b=e.target.closest('.card');
   if(!b&&e.target!==board)return;
-  const unit=hit(e);
+  const unit=b?null:hit(e);
   drag={id:e.pointerId,sx:e.clientX,sy:e.clientY,card:!!b,unit,old:pick};
+  // The hand buttons are replaced during selection and mana changes.
+  const owner=b?$('#hand'):board;
+  if(owner.hasPointerCapture(e.pointerId)||e.isTrusted)owner.setPointerCapture(e.pointerId);
   if(b){drag.i=+b.dataset.i;choose(drag.i)}
 });
 document.addEventListener('pointermove',e=>{
   if(!drag||drag.id!==e.pointerId)return;
-  if(Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy)>9){
+  if(drag.moved||Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy)>9){
     drag.moved=true;drag.clientX=e.clientX;drag.clientY=e.clientY;
+    const spell=currentSpell();
+    if(spell){
+      if(spell.id===15&&!drag.card&&game.validTarget(0,15,drag.unit))source=drag.unit;
+      trackTarget(e,spell);
+      return;
+    }
     if(forming){
       if(drag.unit&&!drag.unit.s&&drag.unit.type!=='base')held=drag.unit;
     }else if(!drag.card&&pick<0&&drag.unit?.type==='unit'&&!drag.unit.s)selected=drag.unit;
@@ -332,13 +382,25 @@ document.addEventListener('pointermove',e=>{
 });
 document.addEventListener('pointerup',e=>{
   if(!drag||drag.id!==e.pointerId)return;
-  const d=drag;drag=null;
+  const d=drag,spell=currentSpell();
+  if(spell&&d.moved){
+    trackTarget(e,spell);drag=null;dirty=true;
+    dropSpell(e,d,spell);sync();return;
+  }
+  drag=null;
   if(forming){tap(e);return}
   if(!d.card&&!d.moved&&d.unit&&d.unit.hp>0&&d.unit.s===0&&d.unit.type==="unit"&&pick<0){selected=selected===d.unit?null:d.unit;until=0;return}
   if(d.card&&!d.moved){if(d.old===d.i)choose(-1);return}
   tap(e);
 });
-document.addEventListener('pointercancel',()=>drag=null);
+function abortDrag(e){
+  if(!drag||e.pointerId!==undefined&&drag.id!==e.pointerId)return;
+  const cancel=drag.moved&&currentSpell();
+  drag=null;dirty=true;
+  if(cancel)choose(-1);
+}
+document.addEventListener('pointercancel',abortDrag);
+window.addEventListener('blur',abortDrag);
 $('#summon').onclick=()=>{mode=false;selected=null;until=0;if(pick<0)note('カードを選んで自陣に召喚')};
 $('#gem').onclick=()=>{mode=true;selected=null;until=0;if(pick<0)note('カードを選んで自陣に晶石を配置')};
 $('#run').onclick=()=>{if(game.result===null){forming=false;held=null;game.beforeStart=false;game.formationOpen=false;game.paused=!game.paused;until=0;acc=0;dirty=true;sync()}};
@@ -362,7 +424,7 @@ function panel(help=false){
     '<b>④ 緑の範囲で回復・防衛</b><p>味方を選ぶと回復範囲が緑に光ります。晶石から2マス、本陣から1マス以内（斜め含む）の味方モンスター全員が3秒ごとに耐久＋1。重なっても1回です。若葉の精は別に6秒ごとに周囲の味方1体を2回復します。</p>'+
     '<p>味方を選んで「防衛」を押すと追跡をやめ、射程内の敵を迎撃します。「守」の味方に移動先を指示すると到着後に防衛します。「解除」か敵への攻撃指示で防衛を終了します。</p>'+
     '<b>⑤ 正体を見破る</b><p>晶石は動けず通常攻撃もしません。元の耐久と特性は維持。偵察か固有特性の発動で正体が判明します。共通の範囲回復では正体は分かりません。</p>'+
-    '<b>⑥ 魔法を使う</b><p>紫枠が魔法、金枠がモンスターです。魔法は晶石化できません。単体魔法はカードと紫の対象を順にタップ、またはドラッグで即発動。範囲魔法は着弾点を選び、橙色の範囲を見て「発動」。移設は晶石、移設先の順に指定します。前借りは「発動」で確定します。</p>'+
+    '<b>⑥ 魔法を使う</b><p>紫枠が魔法、金枠がモンスターです。魔法は晶石化できません。手札から盤面へドラッグし、離すと即発動。盤外で離すと取消。単体は緑の枠が対象を追い、範囲は橙色が効果範囲です。移設はカードを選んで自分の晶石を空きマスへドラッグ。前借りは盤面のどこでも使えます。タップ操作では単体は対象を指定、範囲は着弾点を選んで「発動」。移設は晶石と移設先を順に指定し、前借りは「発動」で確定します。</p>'+
     '<p>「盾」は防護、「封」は遮断の残り秒数。同じ効果は時間のみ更新。魔法で直接本陣を攻撃することはできません。突風・引力は障害物の手前で止まります。停止中も魔法を使えます。</p>'+
     '<b>⑦ 手札の補充と交換</b><p>自分のデッキ20枚を混ぜて5枚引きます。すべて魔法やすべてモンスターになることもあります。使用したカードは山札の一番下へ戻り、次の1枚が同じ枠に入ります。不要なカードを選んで「交換」すれば、効果を使わずに同じ手順で引き直せます。全枠共通で、無料で開戦前から使え、再使用は試合時間で15秒後です。</p>'+
     '<b>耐久1の晶石に注意</b><p>爆裂・黄金・分裂の3種類。黄金は破壊後のマナ上限まで回復。分裂は召喚上限9体まで。魔力遮断中はどの晶石も破壊時の特性が働きません。</p>'+
