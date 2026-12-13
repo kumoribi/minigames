@@ -60,7 +60,7 @@ function sync(){
   if(source&&source.hp<=0){source=null;note('移設する晶石を選び直してください')}
   const spell=currentSpell(),freeze=Math.max(0,Math.ceil(p.freeze-game.t));
   const tip=now<until?message:source?'移設先の空きマスを選択':aim?'範囲を確認して「発動」':info?(mode?'晶石化 · 耐久'+info.hp+' / ':'')+info.info:
-    selected?(selected.guard?'防衛中 · 緑の範囲で回復':'緑は回復範囲 · 防衛で待機'):game.t===0?'カードを選び、下3列に配置して開始':game.paused?'停止中 · 配置や指示ができます':'味方を選択して移動・防衛・攻撃';
+    selected?describePlan(selected):game.t===0?'カードを選び、下3列に配置して開始':game.paused?'停止中 · 配置や指示ができます':'味方を選択して移動・防衛・攻撃';
   const code=[t,wait,cap,Math.floor(p.mana*20),game.paused,game.players[0].base.hp,game.players[1].base.hp,tip,mode,selected?.key,selected?.guard,pick,freeze,!!aim].join('|');
   if(code===stamp)return;
   stamp=code;
@@ -86,8 +86,11 @@ function label(text,x,y,color,font=13){
   ctx.font='bold '+font+'px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
   ctx.lineWidth=3;ctx.strokeStyle='#071327';ctx.strokeText(text,x,y);ctx.fillStyle=color;ctx.fillText(text,x,y);
 }
-function line(a,b,color){
-  ctx.beginPath();ctx.moveTo(X(a.x),Y(a.y));ctx.lineTo(X(b.x),Y(b.y));ctx.strokeStyle=color;ctx.lineWidth=3;ctx.stroke();
+function describePlan(u){
+  const plan=game.plan(u),v=plan.attack||plan.target;
+  const name=!v?'':v.type==='base'?'本陣':v.type==='gem'?(v.known?cards[v.id].name+'の晶石':'未偵察の晶石'):cards[v.id].name;
+  const action=plan.blocked?'経路なし':plan.cancel?'移動先を確認':plan.attack?'攻撃':plan.target?'追跡':plan.route?'移動':u.guard?'防衛':'待機';
+  return '射程'+cards[u.id].range+' · '+action+(v?' → '+name:plan.route?' '+plan.route.length+'マス':'');
 }
 function draw(){
   ctx.clearRect(0,0,w,h);
@@ -112,11 +115,8 @@ function draw(){
       ctx.strokeStyle=safe?'#92ffd6':pick<0?'#ffffff55':'#c9ffff';ctx.lineWidth=1;ctx.strokeRect(x*cw+1,y*ch+1,cw-2,ch-2);
     }
   }
-  if(selected?.order){
-    const dest=selected.order.target||selected.order;
-    ctx.setLineDash([6,4]);line(selected,dest,'#0dfaff');ctx.setLineDash([]);
-    ctx.strokeStyle='#fff';ctx.strokeRect(dest.x*cw+2,dest.y*ch+2,cw-4,ch-4);
-  }
+  fx=fx.filter(e=>now-e.born<800);
+  const plans=new Map();
   for(const u of game.units){
     let x=X(u.x),y=Y(u.y);
     if(u.prev&&!reduced.matches){
@@ -127,11 +127,19 @@ function draw(){
       x+=(u.prev.x-u.x)*cw*f;y+=(u.prev.y-u.y)*ch*f;
     }
     u.screen={x,y};
+    if(u.type==='unit'&&(u===selected||u.next-game.t<=.21))plans.set(u,game.plan(u));
+  }
+  if(selected)CombatView.tactics(selected,plans.get(selected));
+  for(const u of game.units){
+    const {x,y}=u.screen;
+    const plan=plans.get(u);
     const gem=u.type==='gem',base=u.type==='base',id=game.visible(u,0);
     ctx.beginPath();ctx.ellipse(x,y+size*.32,size*.42,size*.13,0,0,2*Math.PI);
     ctx.fillStyle='#30261463';ctx.fill();
     if(selected===u){ctx.strokeStyle='#16fdff';ctx.lineWidth=4;ctx.stroke()}
-    sprite(ctx,base?8:gem?7:id,x,y+size*.08,base?cw*1.27:cw*.98,ch*.84,!!u.s&&!gem&&!base,!!u.s&&(gem||base));
+    const pose=CombatView.pose(u,plan);
+    sprite(ctx,base?8:gem?7:id,pose.x,pose.y+size*.08,base?cw*1.27:cw*.98,ch*.84,!!u.s&&!gem&&!base,!!u.s&&(gem||base));
+    CombatView.anticipation(u,plan);
     if(gem){
       ctx.beginPath();ctx.arc(x,y+size*.12,size*.216,0,Math.PI*2);
       ctx.fillStyle=u.s?'#730c2777':'#06295b55';ctx.fill();
@@ -141,10 +149,16 @@ function draw(){
         if(u.s)label('◉',x+size*.3,y,'#fff295',14);
       }
     }
+  }
+  for(const e of fx)CombatView.effect(e);
+  // Bars and state icons are painted over particles, including on adjacent cells.
+  for(const u of game.units){
+    const {x,y}=u.screen,base=u.type==='base';
     const len=size*.76,yy=y-ch*.44;
     ctx.fillStyle='#10142b';ctx.fillRect(x-len/2-1,yy-1,len+2,7);
     ctx.fillStyle=u.s?'#ff3449':'#009dff';ctx.fillRect(x-len/2,yy,len*u.hp/u.max,5);
     ctx.fillStyle='#ffffff70';ctx.fillRect(x-len/2,yy,len*u.hp/u.max,1.5);
+    if(u.type==='unit')CombatView.gauge(u,x-len/2,yy+6,len*.72,u===selected);
     if(!base)label(u.hp,x+len*.39,yy+4,'white',Math.max(11,size*.23));
     if(u.guard)label('守',x-size*.31,y+size*.24,'#9effce',13);
     if(u.shield>game.t||u.muted>game.t){
@@ -152,18 +166,28 @@ function draw(){
       label((block?'盾':'封')+Math.ceil((block?u.shield:u.muted)-game.t),x+size*.17,y+size*.29,block?'#7bfaff':'#ffb6ff',12);
     }
   }
-  fx=fx.filter(e=>now-e.born<850);
+  const stacks=new Map();
   for(const e of fx){
-    const k=(now-e.born)/850,x=X(e.x),y=Y(e.y);
-    ctx.globalAlpha=Math.min(1,(1-k)*2);
-    if(e.from&&k<.32)line(e.from,e,e.type==='heal'?'#55ffad':'#ffda58');
-    if(e.type==='blast'||e.type==='spawn'||e.type==='reveal'||e.type==='spell'){
-      ctx.beginPath();ctx.arc(x,y,size*(reduced.matches?.46:.22+k*(e.type==='blast'?1.35:.6)),0,Math.PI*2);
-      ctx.strokeStyle=e.type==='blast'?'#ff8528':'#fef491';ctx.lineWidth=3;ctx.stroke();
+    if(!e.value)continue;
+    const cell=e.y*W+e.x;
+    if(!stacks.has(cell))stacks.set(cell,new Map());
+    const group=stacks.get(cell);
+    const previous=group.get(e.type);
+    if(previous&&previous.key===e.key&&e.type==='hit')group.set(e.type,{...e,value:'−'+(+previous.value.slice(1)+ +e.value.slice(1))});
+    else group.set(e.type,e);
+  }
+  for(const group of stacks.values()){
+    if(group.has('blast'))group.delete('reveal');
+    const rows=[...group.values()].slice(-3);
+    for(const [row,e] of rows.entries()){
+      const k=(now-e.born)/800,x=X(e.x),y=Y(e.y);
+      ctx.globalAlpha=Math.min(1,(1-k)*2);
+      const color=e.type==='spell'?'#f6c7ff':e.type==='heal'?'#73ffc4':e.type==='hit'?'#ffdc99':'#fff1a3';
+      const py=Math.max(10+(rows.length-1)*14,y+size*.24-(reduced.matches?0:k*10))-row*14;
+      const pad=Math.min(50,e.value.length*7+3);
+      label(e.value,Math.max(pad,Math.min(w-pad,x)),Math.max(10,Math.min(h-9,py)),color,13);
+      ctx.globalAlpha=1;
     }
-    if(e.type==='spell')label(e.value,Math.max(44,Math.min(w-44,x)),y+size*.24,'#f6c7ff',13);
-    else if(e.value)label(e.value,Math.max(32,Math.min(w-32,x)),Math.max(10,y+(e.type==='break'?14:-4)-(reduced.matches?0:k*23)),e.type==='heal'?'#73ffc4':'#fff1a3',13);
-    ctx.globalAlpha=1;
   }
   if(drag?.moved){
     const {x,y}=cell(drag);
@@ -220,7 +244,7 @@ function tap(e){
     if(selected)note(cards[u.id].name+' · 移動先か攻撃する敵を指定');
   }else if(selected&&(!u||u.s)){
     const err=game.command(selected,u?.x??x,u?.y??y);
-    note(err||(u?'攻撃指示 · 対象を追跡':selected.guard?'移動後にその場で防衛':'移動後は自動進軍'));
+    if(err)note(err);
   }else if(u){
     const id=game.visible(u,0);
     note((id===null?'未偵察の晶石':id===8?'本陣':cards[id].name)+' · 残り耐久 '+u.hp);
@@ -268,6 +292,7 @@ function panel(help=false){
     '<b>② 晶石で上限を増やす</b><p>マナは2秒で1回復。晶石化は無料で8秒に1回。上限は3から最大10。破壊されると上限が1下がり、超過分も失います。</p>'+
     '<b>③ 味方を動かす</b><p>味方を選び、空きマスで移動、敵で追跡攻撃。ドラッグも可能。普段は近くの敵へ自動進軍。位置を指定した移動の後も自動戦闘に戻ります。召喚は同時に9体まで。</p>'+
     '<p>1マスの移動間隔は3秒÷速度です。氷狼は0.6秒、岩の守護者は3秒です。</p>'+
+    '<b>戦闘の見方</b><p>味方を選ぶと金枠が射程、水色の破線が現在の最短経路、赤い矢印と四隅の印が攻撃対象です。経路は敵や障害物に応じて変わります。耐久の下の金色ゲージは次の行動までの準備。射程内なら満タンで攻撃します。同時に攻撃できる相手とは相打ちも起こります。</p>'+
     '<b>④ 緑の範囲で回復・防衛</b><p>味方を選ぶと回復範囲が緑に光ります。晶石から2マス、本陣から1マス以内（斜め含む）の味方モンスター全員が3秒ごとに耐久＋1。重なっても1回です。若葉の精は別に6秒ごとに周囲の味方1体を2回復します。</p>'+
     '<p>味方を選んで「防衛」を押すと追跡をやめ、射程内の敵を迎撃します。「守」の味方に移動先を指示すると到着後に防衛します。「解除」か敵への攻撃指示で防衛を終了します。</p>'+
     '<b>⑤ 正体を見破る</b><p>晶石は動けず通常攻撃もしません。元の耐久と特性は維持。偵察か固有特性の発動で正体が判明します。共通の範囲回復では正体は分かりません。</p>'+
@@ -304,7 +329,7 @@ function frame(ts){
   }
   last=ts;
   for(const e of game.events.splice(0))fx.push({...e,born:now});
-  fx=fx.slice(-18);sync();
+  fx=fx.slice(-32);sync();
   const view=[game.serial,game.t,selected?.key,selected?.guard,pick,mode,selected?.order?.target?.key,selected?.order?.x,selected?.order?.y].join('/');
   if(dirty||drag||fx.length||view!==frame.view||frame.wasMoving){
     draw();frame.view=view;dirty=false;frame.wasMoving=!!drag||fx.length>0;

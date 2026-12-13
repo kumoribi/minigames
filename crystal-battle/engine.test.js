@@ -1,6 +1,55 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {Game,cards}=require('./engine.js');
+test('opening wolves trade lethal strikes regardless of array order',()=>{
+ for(const reverse of [false,true]){
+  const g=new Game(true);
+  if(reverse)g.units.reverse();
+  g.paused=false;
+  for(let i=0;i<21;i++)g.tick(.05);
+  assert.equal(g.units.filter(u=>u.type==='unit'&&u.id===1).length,0);
+  assert.deepEqual(g.events.filter(e=>['strike','hit'].includes(e.type)).map(e=>e.type),
+    ['strike','strike','hit','hit']);
+ }
+});
+test('simultaneous base kills draw',()=>{
+ const g=new Game(false);
+ for(const p of g.players)p.base.hp=1;
+ g.add(0,'unit',1,3,1);g.add(1,'unit',1,3,8);
+ g.paused=false;g.tick(.45);
+ assert.equal(g.result,2);
+});
+test('shield cancels one strike and chained explosions fire once per unit',()=>{
+ const g=new Game(false),target=g.add(1,'unit',2,3,4);
+ target.shield=4;
+ const actors=[2,4].map(x=>g.add(0,'unit',1,x,4));
+ g.t=1;g.resolve(actors);
+ assert.equal(target.hp,target.max-cards[1].atk);
+ assert.equal(target.shield,0);
+ const a=g.add(0,'unit',0,0,5),b=g.add(1,'unit',0,0,4);
+ g.t=2;g.resolve([a,b]);
+ assert.deepEqual(g.events.filter(e=>e.type==='blast').map(e=>e.key),[a.key,b.key]);
+});
+test('preview detours around corners and shared destinations never stack',()=>{
+ const g=new Game(false),a=g.add(0,'unit',1,2,5);
+ g.add(0,'gem',2,3,5);g.command(a,4,5);
+ const path=g.plan(a).route;
+ assert.equal(path.length,4);
+ assert.equal(path[0].x,2);
+ g.t=1;g.resolve([a]);
+ assert.deepEqual({x:a.x,y:a.y},path[0]);
+ const movers=[1,3].map(x=>g.add(0,'unit',1,x,7));
+ for(const u of movers)g.command(u,2,7);
+ g.t=2;g.resolve(movers);
+ assert.equal(movers.filter(u=>u.x===2&&u.y===7).length,1);
+});
+test('targeting and generic damage effects preserve crystal secrecy',()=>{
+ const g=new Game(false),a=g.add(0,'unit',1,2,5),gem=g.add(1,'gem',2,3,5);
+ g.command(a,3,5);assert.equal(g.plan(a).attack,gem);
+ g.t=1;g.resolve([a]);
+ assert.equal(g.visible(gem,0),null);
+ assert.ok(g.events.every(e=>e.id===null&&!e.value.includes(cards[2].name)));
+});
 // Put the requested spell in the first magic slot while preserving the deck.
 function prepare(g,id,s=0){
  const p=g.players[s],a=[...p.hand.slice(3),...p.magic];

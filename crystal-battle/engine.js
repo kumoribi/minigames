@@ -58,7 +58,7 @@ const Battle = (() => {
     }
     add(s,type,id,x,y){
       const hp=type==='base'?90:cards[id].hp;
-      const u={key:++this.serial,s,type,id,x,y,hp,max:hp,known:type!=='gem',next:this.t+.45,
+      const u={key:++this.serial,s,type,id,x,y,hp,max:hp,known:type!=='gem',since:this.t,next:this.t+.45,
         heal:this.t+LEAF_SECONDS,order:null,guard:false,shield:0,muted:0};
       this.units.push(u); return u;
     }
@@ -66,8 +66,10 @@ const Battle = (() => {
     cap(s){return 3+this.units.filter(u=>u.s===s&&u.type==='gem'&&u.hp>0).length}
     visible(u,s){return u.s===s||u.known?u.id:null}
     emit(type,u,value='',from=null){
-      this.events.push({type,x:u.x,y:u.y,value,from:from&&{x:from.x,y:from.y}});
-      if(this.events.length>32)this.events.shift();
+      // Generic crystal effects carry no hidden card ID.
+      const snapshot=v=>({x:v.x,y:v.y,key:v.key,s:v.s,kind:v.type,id:v.type==='unit'?v.id:null});
+      this.events.push({type,...snapshot(u),value,from:from&&snapshot(from)});
+      if(this.events.length>80)this.events.shift();
     }
     place(s,i,gem,x,y){
       const p=this.players[s],id=p.hand[i],c=cards[id];
@@ -195,6 +197,7 @@ const Battle = (() => {
       if(!selfDestruct&&u.shield>this.t){u.shield=0;this.emit('block',u,'防御');return}
       u.hp=Math.max(0,u.hp-n); this.emit('hit',u,'−'+n);
       if(u.hp)return;
+      if(u.type==='unit')this.emit('defeat',u);
       if(u.type==='gem'){
         const p=this.players[u.s];p.mana=Math.min(p.mana,this.cap(u.s));this.emit('break',u,'上限−1');
       }
@@ -205,8 +208,9 @@ const Battle = (() => {
     }
     // Breadth-first path to a free destination or to attack range. No diagonal corner cutting.
     path(u,goal,range){
+      if(distance(u,goal)<=range)return [];
       const cells=new Set(this.units.filter(v=>v.hp>0).map(v=>v.y*W+v.x));
-      const queue=[u],seen=new Set([u.y*W+u.x]);
+      const queue=[{x:u.x,y:u.y}],seen=new Set([u.y*W+u.x]);
       for(let j=0;j<queue.length;j++){
         const a=queue[j];
         for(const [dx,dy] of steps){
@@ -214,18 +218,21 @@ const Battle = (() => {
           if(!inside(x,y)||seen.has(k)||cells.has(k))continue;
           if(dx&&dy&&(cells.has(a.y*W+x)||cells.has(y*W+a.x)))continue;
           seen.add(k);
-          const b={x,y,first:j?a.first:{x,y}};
-          if(distance(b,goal)<=range)return b.first;
+          const b={x,y,parent:a};
+          if(distance(b,goal)<=range){
+            const route=[];
+            for(let v=b;v.parent;v=v.parent)route.push({x:v.x,y:v.y});
+            return route.reverse();
+          }
           queue.push(b);
         }
       }
       return null;
     }
-    act(u){
+    support(u){
       if(u.muted>this.t)return;
-      const c=cards[u.id], foes=this.units.filter(v=>v.s!==u.s&&v.hp>0);
-      if(u.id===3)for(const v of foes){
-        if(v.type==='gem'&&!v.known&&distance(u,v)<=2){
+      if(u.id===3)for(const v of this.units){
+        if(v.hp>0&&v.s!==u.s&&v.type==='gem'&&!v.known&&distance(u,v)<=2){
           this.reveal(v);this.reveal(u);
         }
       }
@@ -234,35 +241,56 @@ const Battle = (() => {
         const a=this.units.find(v=>v!==u&&v.s===u.s&&v.type!=='base'&&v.hp>0&&v.hp<v.max&&distance(u,v)<=1);
         if(a){this.reveal(u);const n=Math.min(2,a.max-a.hp);a.hp+=n;this.emit('heal',a,'＋'+n,u)}
       }
-      if(u.type!=='unit'||u.next>this.t)return;
-      if(u.order?.target?.hp===0)u.order=null;
-      const move=u.order&&!u.order.target;
+    }
+    // Shared by the simulation and the tactical overlay. Never mutate orders here.
+    plan(u){
+      if(!u||u.hp<=0||u.type!=='unit')return {};
+      const c=cards[u.id],foes=this.units.filter(v=>v.s!==u.s&&v.hp>0);
+      const move=u.order&&!u.order.target?u.order:null;
       const score=v=>distance(u,v)+(v.type==='unit'?0:.35)+(this.visible(v,u.s)===0&&c.range===1?1:0);
-      foes.sort((a,b)=>score(a)-score(b));
-      const goal=u.order?.target||u.order||foes[0];
-      if(!goal)return;
-      if(move&&(!distance(u,goal)||this.at(goal.x,goal.y))){u.order=null;return}
-      const attack=v=>{
-        this.emit('strike',v,'',u);
-        if(u.id===0)this.hurt(u,u.hp,true);else this.hurt(v,c.atk);
-        u.next=this.t+1.2;
-      };
-      if(u.guard&&!move){
-        const close=foes.find(v=>distance(u,v)<=c.range);
-        if(close)attack(close);
-        return;
+      foes.sort((a,b)=>score(a)-score(b)||a.key-b.key);
+      const close=foes.find(v=>distance(u,v)<=c.range);
+      if(u.guard&&!move)return {attack:close};
+      const goal=move||((u.order?.target?.hp>0)?u.order.target:foes[0]);
+      if(!goal)return {};
+      if(move&&(!distance(u,goal)||this.at(goal.x,goal.y)))return {cancel:true};
+      if(!move&&distance(u,goal)<=c.range)return {attack:goal};
+      const route=this.path(u,goal,move?0:c.range);
+      if(!route)return close?{attack:close}:{blocked:true};
+      return {route,target:move?null:goal};
+    }
+    // All ready units use a single pre-damage board. Commit strikes before resolving
+    // any shield, death or explosion, including lethal counterattacks.
+    resolve(actors){
+      const ready=actors.filter(u=>u.hp>0&&u.type==='unit'&&u.next<=this.t+1e-8);
+      const intents=ready.map(u=>({u,...this.plan(u)}));
+      for(const {u,attack} of intents){
+        if(u.order?.target?.hp===0)u.order=null;
+        if(!attack)continue;
+        this.emit('strike',attack,'',u);
+        u.since=this.t;u.next=this.t+1.2;
       }
-      if(!move&&distance(u,goal)<=c.range){attack(goal);return}
-      const next=this.path(u,goal,move?0:c.range);
-      if(next){
+      for(const {u,attack} of intents){
+        if(!attack)continue;
+        if(u.id===0)this.hurt(u,u.hp,true);
+        else this.hurt(attack,cards[u.id].atk);
+      }
+      for(const {u,route,cancel,blocked,target} of intents){
+        if(u.hp<=0)continue;
+        if(cancel||blocked){u.order=null;if(blocked){u.since=this.t;u.next=this.t+.25}continue}
+        if(!route||target?.hp===0)continue;
+        const next=route[0];
+        // A prior move may have claimed this tile or closed a diagonal gap.
+        if(this.at(next.x,next.y))continue;
+        if(next.x!==u.x&&next.y!==u.y&&(this.at(next.x,u.y)||this.at(u.x,next.y)))continue;
         u.prev={x:u.x,y:u.y,t:this.t,walking:true};Object.assign(u,next);
-        u.next=this.t+MOVE_SECONDS/c.speed-1e-8;
-        if(move&&!distance(u,goal))u.order=null;
-      }else{
-        const obstacle=foes.find(v=>distance(u,v)<=c.range);
-        if(obstacle)attack(obstacle);
-        else {u.next=this.t+.25;u.order=null}
+        u.since=this.t;u.next=this.t+MOVE_SECONDS/cards[u.id].speed;
+        if(u.order&&!u.order.target&&!distance(u,u.order))u.order=null;
       }
+    }
+    act(u){
+      this.support(u);
+      this.resolve([u]);
     }
     tryMagic(){
       const p=this.players[1],allies=this.units.filter(u=>u.s&&u.type==='unit'),
@@ -327,7 +355,10 @@ const Battle = (() => {
       });
       if(this.t>=this.aiAt){this.cpu();this.aiAt=this.t+[7,4.5,2.6][this.level]}
       if(this.result!==null)return;
-      for(const u of this.units)if(u.hp>0&&u.type!=='base')this.act(u);
+      const actors=this.units.filter(u=>u.hp>0&&u.type!=='base').sort((a,b)=>a.key-b.key);
+      for(const u of actors)this.support(u);
+      this.resolve(actors);
+      for(const u of actors)if(u.order?.target?.hp===0)u.order=null;
       if(this.t+1e-8>=this.nextPulse){
         this.nextPulse+=RECOVERY_SECONDS;
         this.recover();
