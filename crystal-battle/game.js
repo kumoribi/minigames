@@ -2,6 +2,9 @@
 const {Game,cards,W,H,home}=Battle;
 const $=s=>document.querySelector(s),board=$('#board'),ctx=board.getContext('2d');
 const art=new Image();
+const magicArt=new Image();
+let aim=null,source=null;
+const currentSpell=()=>pick>=3?cards[game.players[0].hand[pick]]:null;
 const rects=[[49,14,320,366],[390,43,425,326],[830,38,410,357],[21,423,377,342],
   [416,409,349,358],[765,419,489,351],[4,801,459,404],[476,808,225,382],[735,805,518,397]];
 const palette=['#ff8221','#37b4ff','#9eda40','#4d8cf4','#c9ed57','#e74d24','#ff6811'];
@@ -25,7 +28,7 @@ function resize(){
 function note(t){message=t;until=performance.now()+2100}
 function start(){
   game=new Game(opening,level,Date.now());pick=-1;selected=drag=null;mode=false;fx=[];until=0;acc=0;
-  resume=false;stamp='';handKey='';dirty=true;sync();
+  aim=source=null;resume=false;stamp='';handKey='';dirty=true;sync();
 }
 function sync(){
   const p=game.players[0],m=Math.floor(p.mana),cap=game.cap(0);
@@ -36,21 +39,36 @@ function sync(){
       const c=cards[id],b=document.createElement('button');
       b.className='card'+(pick===i?' picked':'')+(c.cost>m&&!mode?' low':'');
       b.dataset.i=i;b.style.setProperty('--tint',palette[id]);
+      b.onclick=e=>{if(e.detail===0)choose(i)};
+      if(c.spell){
+        b.classList.add('magic');
+        b.setAttribute('aria-label',c.name+' 魔法 コスト'+c.cost+' '+c.info);
+        b.innerHTML='<canvas width="200" height="200"></canvas><b>'+c.cost+'</b><span>'+c.name+'</span><small>✦ '+c.kind+'</small>';
+        const tw=magicArt.naturalWidth/5,th=magicArt.naturalHeight/2,k=id-9;
+        if(tw)b.firstChild.getContext('2d').drawImage(magicArt,(k%5)*tw,Math.floor(k/5)*th,tw,th,0,0,200,200);
+        return b;
+      }
       b.setAttribute('aria-label',c.name+' コスト'+c.cost+' 攻撃'+c.atk+' 耐久'+c.hp+' 速度'+c.speed);
       b.innerHTML='<canvas width="200" height="200"></canvas><b>'+c.cost+'</b><span>'+c.name+'</span><small><em>⚔'+c.atk+'</em><em>♥'+c.hp+'</em><em>»'+c.speed+'</em></small>';
       sprite(b.firstChild.getContext('2d'),id,104,107,192,181);
-      b.onclick=e=>{if(e.detail===0)choose(i)};
       return b;
     }));
   }
   const t=Math.ceil(Math.max(0,180-game.t)),wait=Math.max(0,Math.ceil(p.ready-game.t));
   if(selected?.hp<=0)selected=null;
   const info=pick>=0?cards[p.hand[pick]]:null;
-  const tip=now<until?message:info?(mode?'晶石化 · 耐久'+info.hp+' / ':'')+info.info:
+  if(source&&source.hp<=0){source=null;note('移設する晶石を選び直してください')}
+  const spell=currentSpell(),freeze=Math.max(0,Math.ceil(p.freeze-game.t));
+  const tip=now<until?message:source?'移設先の空きマスを選択':aim?'範囲を確認して「発動」':info?(mode?'晶石化 · 耐久'+info.hp+' / ':'')+info.info:
     selected?(selected.guard?'防衛中 · 緑の範囲で回復':'緑は回復範囲 · 防衛で待機'):game.t===0?'カードを選び、下3列に配置して開始':game.paused?'停止中 · 配置や指示ができます':'味方を選択して移動・防衛・攻撃';
-  const code=[t,wait,cap,Math.floor(p.mana*20),game.paused,game.players[0].base.hp,game.players[1].base.hp,tip,mode,selected?.key,selected?.guard].join('|');
+  const code=[t,wait,cap,Math.floor(p.mana*20),game.paused,game.players[0].base.hp,game.players[1].base.hp,tip,mode,selected?.key,selected?.guard,pick,freeze,!!aim].join('|');
   if(code===stamp)return;
   stamp=code;
+  $('#summon').hidden=$('#gem').hidden=!!spell;
+  $('#cancel').hidden=!spell;
+  $('#cast').hidden=!(aim||spell?.id===18);
+  $('#meter').classList.toggle('frozen',freeze>0);
+  $('#meter').dataset.freeze='回復停止 '+freeze+'秒';
   $('#guard').hidden=!selected;
   $('#guard').textContent=selected?.guard?'解除':'防衛';
   $('#guard').setAttribute('aria-pressed',String(!!selected?.guard));
@@ -73,7 +91,19 @@ function line(a,b,color){
 }
 function draw(){
   ctx.clearRect(0,0,w,h);
-  if(pick!==-1||selected){
+  const spell=currentSpell();
+  if(spell){
+    const center=drag?.moved?cell(drag):aim;
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+      const u=game.at(x,y);
+      const area=spell.radius&&center&&Math.max(Math.abs(x-center.x),Math.abs(y-center.y))<=spell.radius;
+      const valid=source?home(0,y)&&!u:game.validTarget(0,spell.id,u);
+      if(!area&&!valid&&(!source||source!==u))continue;
+      ctx.fillStyle=area?'#ff8c2877':'#9c4cff66';
+      ctx.strokeStyle=area?'#fff396':'#f6dbff';ctx.lineWidth=2;
+      ctx.fillRect(x*cw,y*ch,cw,ch);ctx.strokeRect(x*cw+1,y*ch+1,cw-2,ch-2);
+    }
+  }else if(pick!==-1||selected){
     for(let y=0;y<H;y++)for(let x=0;x<W;x++){
       if(pick!==-1&&(!home(0,y)||game.at(x,y)))continue;
       const safe=selected&&game.inRecovery(0,{x,y});
@@ -114,17 +144,22 @@ function draw(){
     ctx.fillStyle='#ffffff70';ctx.fillRect(x-len/2,yy,len*u.hp/u.max,1.5);
     if(!base)label(u.hp,x+len*.39,yy+4,'white',Math.max(11,size*.23));
     if(u.guard)label('守',x-size*.31,y+size*.24,'#9effce',13);
+    if(u.shield>game.t||u.muted>game.t){
+      const block=u.shield>game.t;
+      label((block?'盾':'封')+Math.ceil((block?u.shield:u.muted)-game.t),x+size*.17,y+size*.29,block?'#7bfaff':'#ffb6ff',12);
+    }
   }
   fx=fx.filter(e=>now-e.born<850);
   for(const e of fx){
     const k=(now-e.born)/850,x=X(e.x),y=Y(e.y);
     ctx.globalAlpha=Math.min(1,(1-k)*2);
     if(e.from&&k<.32)line(e.from,e,e.type==='heal'?'#55ffad':'#ffda58');
-    if(e.type==='blast'||e.type==='spawn'||e.type==='reveal'){
+    if(e.type==='blast'||e.type==='spawn'||e.type==='reveal'||e.type==='spell'){
       ctx.beginPath();ctx.arc(x,y,size*(reduced.matches?.46:.22+k*(e.type==='blast'?1.35:.6)),0,Math.PI*2);
       ctx.strokeStyle=e.type==='blast'?'#ff8528':'#fef491';ctx.lineWidth=3;ctx.stroke();
     }
-    if(e.value)label(e.value,Math.max(32,Math.min(w-32,x)),Math.max(10,y+(e.type==='break'?14:-4)-(reduced.matches?0:k*23)),e.type==='heal'?'#73ffc4':'#fff1a3',13);
+    if(e.type==='spell')label(e.value,Math.max(44,Math.min(w-44,x)),y+size*.24,'#f6c7ff',13);
+    else if(e.value)label(e.value,Math.max(32,Math.min(w-32,x)),Math.max(10,y+(e.type==='break'?14:-4)-(reduced.matches?0:k*23)),e.type==='heal'?'#73ffc4':'#fff1a3',13);
     ctx.globalAlpha=1;
   }
   if(drag?.moved){
@@ -140,12 +175,34 @@ function hit(e){
   const r=board.getBoundingClientRect();
   return game.units.findLast(u=>u.screen&&Math.abs(e.clientX-r.left-u.screen.x)<cw/2&&Math.abs(e.clientY-r.top-u.screen.y)<ch/2);
 }
-function choose(i){pick=i;selected=null;until=0;sync()}
+function choose(i){
+  aim=source=null;pick=i;selected=null;until=0;dirty=true;
+  if(i>=3)mode=false;
+  sync();
+}
+function castAt(x,y){
+  const spell=currentSpell();
+  if(!spell)return;
+  const error=game.cast(0,pick,x,y,source);
+  if(error){note(error);return}
+  choose(-1);note(spell.name+' 発動');
+  if(game.result!==null)panel();
+}
+$('#cast').onclick=()=>{if(aim||currentSpell()?.id===18)castAt(aim?.x,aim?.y)};
+$('#cancel').onclick=()=>choose(-1);
 function tap(e){
   let {x,y}=cell(e);
   if(x<0||y<0||x>=W||y>=H)return;
   const u=hit(e)||game.at(x,y);until=0;
-  if(pick>=0){
+  const spell=currentSpell();
+  if(spell){
+    dirty=true;
+    if(spell.radius)aim={x,y};
+    else if(spell.id===18)note('「発動」でマナを前借り');
+    else if(spell.id===15&&game.validTarget(0,15,u))source=u;
+    else if(spell.id===15)castAt(x,y);
+    else castAt(u?.x??x,u?.y??y);
+  }else if(pick>=0){
     const err=u?'空いているマスを選択':game.place(0,pick,mode,x,y);
     if(err)note(err);else{pick=-1;mode=false}
   }else if(u?.s===0&&u.type==='unit'){
@@ -203,7 +260,9 @@ function panel(help=false){
     '<b>④ 緑の範囲で回復・防衛</b><p>味方を選ぶと回復範囲が緑に光ります。晶石から2マス、本陣から1マス以内（斜め含む）の味方モンスター全員が2秒ごとに耐久＋1。重なっても1回です。若葉の精の固有回復は別に発動します。</p>'+
     '<p>味方を選んで「防衛」を押すと追跡をやめ、射程内の敵を迎撃します。「守」の味方に移動先を指示すると到着後に防衛します。「解除」か敵への攻撃指示で防衛を終了します。</p>'+
     '<b>⑤ 正体を見破る</b><p>晶石は動けず通常攻撃もしません。元の耐久と特性は維持。偵察か固有特性の発動で正体が判明します。共通の範囲回復では正体は分かりません。</p>'+
-    '<b>左上はコスト、下は ⚔攻撃 ♥耐久 »速度</b>'+cards.map(c=>'<p>'+c.name+'　'+c.info+'</p>').join('')+
+    '<b>⑥ 魔法を使う</b><p>左3枚はモンスター、右2枚は魔法。使った枠に同じ種類のカードを補充します。魔法は晶石化できません。単体魔法はカードと紫の対象を順にタップ、またはドラッグで即発動。範囲魔法は着弾点を選び、橙色の範囲を見て「発動」。移設は晶石、移設先の順に指定します。前借りは「発動」で確定します。</p>'+
+    '<p>「盾」は防護、「封」は遮断の残り秒数。同じ効果は時間のみ更新。魔法で直接本陣を攻撃することはできません。突風・引力は障害物の手前で止まります。停止中も魔法を使えます。</p>'+
+    '<b>左上はコスト、下は ⚔攻撃 ♥耐久 »速度</b>'+cards.map(c=>'<p>'+c.name+'（'+c.cost+'） '+c.info+'</p>').join('')+
     '<p>停止中も配置・指示ができます。別タブに移ると停止します。保存機能はなく、再読み込みで初期状態に戻ります。</p>':
     '<h2>'+ (end?['勝利！','敗北','引き分け'][game.result]:'浮島の晶石バトル')+'</h2>'+
     (end?'<p>本陣の耐久　自軍 '+game.players[0].base.hp+' ／ 敵軍 '+game.players[1].base.hp+'</p>':'')+
@@ -241,6 +300,7 @@ function frame(ts){
   }
   requestAnimationFrame(frame);
 }
-art.onload=()=>{handKey='';dirty=true;sync()};
+magicArt.onload=art.onload=()=>{handKey='';dirty=true;sync()};
+magicArt.src='spells.webp';
 art.src='atlas.webp';
 start();new ResizeObserver(resize).observe(board);resize();requestAnimationFrame(frame);

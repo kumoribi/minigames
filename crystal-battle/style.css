@@ -34,6 +34,12 @@ footer{border-top:2px solid #e3bc77;background:linear-gradient(#0c213e,#060f22);
 .card span{display:block;font-size:clamp(9px,16cqw,15px);letter-spacing:-.05em;line-height:1.9;white-space:nowrap}
 .card small{display:flex;justify-content:space-evenly;color:white;font-size:clamp(10px,17cqw,16px);line-height:1.25}
 .card em{font-style:normal}
+.card.magic{border-color:#c9a4ff;background:linear-gradient(#502582,#200f43)}
+.card.magic small{color:#e4caff;letter-spacing:.08em}
+.card.magic span{font-size:min(15.4cqw,14px)}
+#cast{background:linear-gradient(#8356d5,#412181);border-color:#eacbff}
+#meter.frozen{position:relative;filter:grayscale(.55)}
+#meter.frozen:after{content:attr(data-freeze);position:absolute;inset:-2px 0;background:#21133cd9;text-align:center;color:#fff;transform:skewX(16deg)}
 .card em:nth-child(1){color:#ffdb83}.card em:nth-child(2){color:#ff9598}.card em:nth-child(3){color:#8bffeb}
 dialog{max-height:90dvh;width:min(92vw,425px);border:2px solid #ddb76a;border-radius:16px;background:#0f213b;color:#fff6dd;padding:19px;line-height:1.65}
 dialog::backdrop{background:#02091ac9}
