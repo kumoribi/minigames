@@ -1,4 +1,6 @@
 const {test}=require('node:test');
+const {readFileSync}=require('node:fs');
+const {join}=require('node:path');
 const assert=require('node:assert/strict');
 const {Game,cards,presets,validDeck,pool}=require('./engine.js');
 test('opening wolves trade lethal strikes regardless of array order',()=>{
@@ -376,5 +378,16 @@ test('36 seeded CPU games have legal positions, bounded mana and finish',()=>{
    }
   }
   assert.equal(g.result,1);
+ }
+});
+
+test('offline manifest covers every versioned Crystal Battle script and stylesheet',()=>{
+ const html=readFileSync(join(__dirname,'index.html'),'utf8');
+ const worker=readFileSync(join(__dirname,'../service-worker.js'),'utf8');
+ const assets=Array.from(html.matchAll(/(?:href|src)="([^"]+\.(?:js|css)[^"]*)"/g),match=>match[1]);
+ assert.ok(assets.some(a=>a.startsWith('decks.js?')));
+ for(const asset of assets){
+  assert.match(asset,/\?v=\d+$/);
+  assert.ok(worker.includes("'./crystal-battle/"+asset+"'"),asset);
  }
 });

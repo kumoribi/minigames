@@ -102,7 +102,29 @@ option{background:#142844}
 #deckTools label{display:block;margin-top:12px}
 #nameDeck{width:100%;height:44px;border:1px solid #64849b;border-radius:8px;padding:8px;font-size:16px}
 #deckTools canvas{display:block;margin:auto;border-radius:12px;background:#182e4c}
+#redrawPanel{padding:14px;max-height:96dvh}
+#redrawPanel[open]{display:flex;flex-direction:column;gap:8px}
+#redrawPanel :is(h2,p,button){margin:0}
+#redrawPanel p{font-size:13px;line-height:1.4}
+#drawTools,#drawActions{display:flex;align-items:center;gap:6px}
+#drawTools button{width:auto;padding:0 10px}
+#drawCount{flex:1;white-space:nowrap;color:#9aeeff;font-size:13px}
+#keepHand{width:28%}
+#choices{overflow-y:auto;overscroll-behavior:contain;display:grid;gap:5px;min-height:0}
 #choices button{display:flex;align-items:center;gap:10px;padding:2px 9px}
+@media(max-height:590px){
+ #redrawPanel{padding:9px}
+ #redrawPanel[open]{gap:5px}
+ #redrawPanel h2{font-size:17px}
+ #redrawPanel #choices canvas{width:37px;height:37px}
+}
+@media(max-height:450px) and (orientation:landscape){
+ #redrawPanel{width:min(94vw,700px)}
+ #redrawPanel[open]{display:grid;grid-template-columns:44% 1fr;grid-template-rows:auto auto 1fr auto}
+ #choices{grid-column:2;grid-row:1/5}
+ #drawTools{flex-wrap:wrap}
+ #drawCount{flex-basis:100%}
+}
 #choices canvas{width:44px;height:44px}
 #choices span{margin-left:auto;visibility:hidden}
 #choices [aria-pressed=true] span{visibility:visible}

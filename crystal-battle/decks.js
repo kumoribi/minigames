@@ -122,17 +122,27 @@ const Decks=(()=>{
   }
   function redraw(){
     const picked=new Set(),box=$('#redrawPanel'),confirmDraw=$('#confirmDraw');
+    const choices=$('#choices'),all=$('#selectAll'),clear=$('#clearAll');
     function update(){
+      const total=choices.children.length;
+      [...choices.children].forEach((button,i)=>button.setAttribute('aria-pressed',String(picked.has(i))));
+      $('#drawCount').textContent='選択中 '+picked.size+' / '+total+'枚';
+      all.disabled=picked.size===total;
+      clear.disabled=!picked.size;
       confirmDraw.disabled=!picked.size;
       confirmDraw.textContent=picked.size?picked.size+'枚を引き直す':'戻すカードを選択';
     }
-    $('#choices').replaceChildren(...game.players[0].hand.map((id,i)=>{
+    all.onclick=()=>{
+      for(let i=0;i<choices.children.length;i++)picked.add(i);
+      update();
+    };
+    clear.onclick=()=>{picked.clear();update()};
+    choices.replaceChildren(...game.players[0].hand.map((id,i)=>{
       const b=document.createElement('button'),c=cards[id];
       b.innerHTML=image(id)+c.name+'　♦'+c.cost+'<span>✓</span>';
-      b.setAttribute('aria-pressed','false');
       b.onclick=()=>{
         if(picked.has(i))picked.delete(i);else picked.add(i);
-        b.setAttribute('aria-pressed',picked.has(i));update();
+        update();
       };
       return b;
     }));

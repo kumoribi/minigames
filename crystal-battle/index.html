@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>浮島の晶石バトル</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=86">
 </head>
 <body>
 <main>
@@ -26,7 +26,22 @@
 <div class="buildBottom"><div id="deckHint" role="status"></div><button id="applyDeck">このデッキで対戦準備</button></div>
 </dialog>
 <dialog id="deckTools" aria-label="デッキ管理"></dialog>
-<dialog id="redrawPanel" aria-label="手札の引き直し"><h2>手札の引き直し</h2><p>戻すカードを選んでください。まとめて1回だけ引き直せます。</p><div id="choices"></div><button id="confirmDraw"></button><button id="keepHand">戻る</button></dialog>
+<dialog id="redrawPanel" aria-labelledby="redrawTitle">
+  <h2 id="redrawTitle">手札の引き直し</h2>
+  <p>戻すカードを選んでください。引き直しは1回です。</p>
+  <div id="drawTools">
+    <output id="drawCount" aria-live="polite"></output>
+    <button id="selectAll">全選択</button><button id="clearAll">全解除</button>
+  </div>
+  <div id="choices"></div>
+  <div id="drawActions"><button id="keepHand">戻る</button><button id="confirmDraw"></button></div>
+</dialog>
 <dialog id="panel"><div id="content"></div><button id="close">閉じる</button></dialog>
-<script src="engine.js"></script><script src="effects.js"></script><script src="decks.js"></script><script src="game.js"></script>
+<script src="engine.js?v=86"></script><script src="effects.js?v=86"></script><script src="decks.js?v=86"></script><script src="game.js?v=86"></script>
+<script>
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && document.querySelector('script[src^="decks.js"]')) {
+  navigator.serviceWorker.register('../service-worker.js', {updateViaCache:'none'})
+    .catch(() => console.warn('オフライン用の更新ができませんでした'));
+}
+</script>
 </body></html>
