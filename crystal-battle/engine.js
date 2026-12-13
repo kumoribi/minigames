@@ -19,6 +19,7 @@ const Battle = (() => {
     constructor(open=true,level=1,seed=1){
       this.seed=seed; this.level=level; this.t=0; this.paused=true; this.result=null;
       this.units=[]; this.serial=0; this.events=[]; this.aiAt=[5,3,1.5][level];
+      this.nextPulse=2;
       this.players=[0,1].map(side=>({
         mana:open?4:3,ready:0,hand:[0,1,2,3,4],deck:[5,6],
         base:this.add(side,'base',8,3,side?0:9)
@@ -42,7 +43,7 @@ const Battle = (() => {
     add(s,type,id,x,y){
       const hp=type==='base'?90:cards[id].hp;
       const u={key:++this.serial,s,type,id,x,y,hp,max:hp,known:type!=='gem',next:this.t+.45,
-        heal:this.t+4,order:null};
+        heal:this.t+4,order:null,guard:false};
       this.units.push(u); return u;
     }
     at(x,y){return this.units.find(u=>u.x===x&&u.y===y&&u.hp>0)}
@@ -67,11 +68,29 @@ const Battle = (() => {
       p.hand[i]=p.deck.shift();p.deck.push(id);
       this.emit('spawn',u,gem?'上限＋1':'召喚'); return '';
     }
+    inRecovery(s,cell){
+      return this.units.some(v=>v.s===s&&v.hp>0&&v.type!=='unit'&&
+        distance(v,cell)<=(v.type==='gem'?2:1));
+    }
+    recover(){
+      // Check each recipient once, regardless of the number of nearby sources.
+      for(const u of this.units){
+        if(u.type!=='unit'||u.hp<=0||u.hp>=u.max||!this.inRecovery(u.s,u))continue;
+        u.hp++;
+        this.emit('heal',u,'＋1');
+      }
+    }
+    toggleGuard(u){
+      if(!u||u.type!=='unit'||u.hp<=0||this.result!==null)return;
+      u.guard=!u.guard;
+      if(u.order?.target)u.order=null;
+    }
     command(u,x,y){
       if(!u||u.type!=='unit'||u.hp<=0||!inside(x,y)||this.result!==null)return '移動できません';
       const target=this.at(x,y);
       if(target===u){u.order=null;return ''}
       if(target&&target.s===u.s)return '味方がいます';
+      if(target)u.guard=false;
       u.order=target?{target}:{x,y};return '';
     }
     reveal(u){
@@ -130,6 +149,11 @@ const Battle = (() => {
         if(u.id===0)this.hurt(u,u.hp);else this.hurt(v,c.atk);
         u.next=this.t+1.2;
       };
+      if(u.guard&&!move){
+        const close=foes.find(v=>distance(u,v)<=c.range);
+        if(close)attack(close);
+        return;
+      }
       if(!move&&distance(u,goal)<=c.range){attack(goal);return}
       const next=this.path(u,goal,move?0:c.range);
       if(next){
@@ -147,7 +171,7 @@ const Battle = (() => {
       const gem=(cap<6||p.hand.every(id=>cards[id].cost>cap))&&this.t>=p.ready;
       if(this.level===2){
         // Use only revealed identities. Ranged units can safely prioritize a known trap.
-        for(const u of this.units.filter(v=>v.s===1&&v.type==='unit'&&!v.order)){
+        for(const u of this.units.filter(v=>v.s===1&&v.type==='unit'&&!v.order&&!v.guard)){
           const trap=this.units.find(v=>!v.s&&v.type==='gem'&&this.visible(v,1)===0&&distance(u,v)<=3);
           if(trap&&cards[u.id].range===2)this.command(u,trap.x,trap.y);
         }
@@ -170,6 +194,10 @@ const Battle = (() => {
       this.players.forEach((p,s)=>p.mana=Math.min(this.cap(s),Math.round((p.mana+dt/2)*1e6)/1e6));
       if(this.t>=this.aiAt){this.cpu();this.aiAt=this.t+[7,4.5,2.6][this.level]}
       for(const u of this.units)if(u.hp>0&&u.type!=='base')this.act(u);
+      if(this.t+1e-8>=this.nextPulse){
+        this.nextPulse+=2;
+        this.recover();
+      }
       this.units=this.units.filter(u=>u.hp>0);
       const [a,b]=this.players.map(p=>p.base.hp);
       if(!a||!b||this.t>=180){this.result=a===b?2:a>b?0:1;this.paused=true}

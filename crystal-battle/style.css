@@ -21,6 +21,9 @@ footer{border-top:2px solid #e3bc77;background:linear-gradient(#0c213e,#060f22);
 #run,#new{color:#271803;background:linear-gradient(#ffecab,#e3a545);padding:0 12px}
 .actions{margin:4px 0 7px}
 .actions button{padding:0 9px;white-space:nowrap}
+#guard{border-color:#80ebba;color:#b9ffdd}
+#guard[aria-pressed=true]{background:#11624d;color:white}
+.actions:has(#guard:not([hidden])) button{padding:0 5px}
 .active,.picked{border-color:#bcffff!important;box-shadow:0 0 8px #00dfff,inset 0 0 10px #078ad5!important;color:#a8ffff}
 #hint{font-size:clamp(11px,3vw,14px);line-height:1.35;flex:1;padding-left:3px;overflow-wrap:anywhere}
 #hand{align-items:stretch;gap:4px}

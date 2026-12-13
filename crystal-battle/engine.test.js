@@ -1,6 +1,46 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {Game,cards}=require('./engine.js');
+test('recovery pulse is shared, paused with the match, and never reveals a gem',()=>{
+ const g=new Game(false),a=g.add(0,'gem',2,1,7),b=g.add(0,'gem',2,3,7);
+ const edge=g.add(0,'unit',2,5,5),overlap=g.add(0,'unit',2,2,8);
+ const outside=g.add(0,'unit',2,6,5),enemy=g.add(1,'unit',2,1,6);
+ for(const u of g.units){u.hp-=2;u.next=100}
+ const base=g.players[0].base;
+ g.tick(2);assert.equal(edge.hp,10);
+ g.paused=false;g.aiAt=100;
+ for(let i=0;i<39;i++)g.tick(.05);
+ assert.equal(edge.hp,10);g.tick(.05);
+ assert.deepEqual([edge.hp,overlap.hp,outside.hp,enemy.hp],[11,11,10,10]);
+ assert.deepEqual([base.hp,a.hp,b.hp,a.known,b.known],[88,10,10,false,false]);
+ g.hurt(b,10);g.hurt(a,10);g.tick(2);
+ assert.equal(edge.hp,11);assert.equal(overlap.hp,12);
+ g.tick(2);assert.equal(overlap.hp,12);
+});
+test('base heals diagonally at one tile on both sides, never revives the fallen',()=>{
+ for(const s of [0,1]){
+  const g=new Game(false),y=s?1:8;
+  const u=g.add(s,'unit',1,2,y),v=g.add(s,'unit',1,1,y),dead=g.add(s,'unit',1,4,y);
+  u.hp=v.hp=1;g.hurt(dead,3);g.recover();
+  assert.deepEqual([u.hp,v.hp,dead.hp],[2,1,0]);
+ }
+});
+test('leaf ability remains separate from common recovery',()=>{
+ const g=new Game(false),u=g.add(0,'unit',2,2,7),leaf=g.add(0,'gem',4,3,7);
+ u.hp=3;u.next=100;g.paused=false;g.aiAt=100;g.tick(2);
+ assert.equal(u.hp,4);assert.equal(leaf.known,false);
+ g.tick(2);assert.equal(u.hp,7);assert.equal(leaf.known,true);
+});
+test('guard holds the destination, attacks in range, and releases on attack command',()=>{
+ const g=new Game(false),u=g.add(0,'unit',1,1,8),v=g.add(1,'unit',2,5,7);
+ g.command(u,1,7);g.toggleGuard(u);g.t=1;g.act(u);g.t=2;g.act(u);
+ assert.deepEqual([u.x,u.y,u.guard],[1,7,true]);
+ v.x=2;g.act(u);assert.equal(v.hp,9);
+ v.x=5;g.t=4;g.act(u);assert.equal(u.x,1);
+ g.command(u,5,7);assert.equal(u.guard,false);assert.equal(u.order.target,v);
+ g.toggleGuard(u);assert.equal(u.order,null);g.toggleGuard(u);g.act(u);
+ assert.notDeepEqual([u.x,u.y],[1,7]);
+});
 test('setup, placement, mana and cooldown',()=>{
  const g=new Game(false),p=g.players[0];
  assert.ok(g.place(0,0,false,1,6));

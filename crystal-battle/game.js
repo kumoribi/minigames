@@ -47,10 +47,13 @@ function sync(){
   if(selected?.hp<=0)selected=null;
   const info=pick>=0?cards[p.hand[pick]]:null;
   const tip=now<until?message:info?(mode?'晶石化 · 耐久'+info.hp+' / ':'')+info.info:
-    selected?'空きマスへ移動、敵をタップで攻撃':game.t===0?'カードを選び、下3列に配置して開始':game.paused?'停止中 · 配置や指示ができます':'敵の赤い本陣を破壊しよう';
-  const code=[t,wait,cap,Math.floor(p.mana*20),game.paused,game.players[0].base.hp,game.players[1].base.hp,tip,mode].join('|');
+    selected?(selected.guard?'防衛中 · 緑の範囲で回復':'緑は回復範囲 · 防衛で待機'):game.t===0?'カードを選び、下3列に配置して開始':game.paused?'停止中 · 配置や指示ができます':'味方を選択して移動・防衛・攻撃';
+  const code=[t,wait,cap,Math.floor(p.mana*20),game.paused,game.players[0].base.hp,game.players[1].base.hp,tip,mode,selected?.key,selected?.guard].join('|');
   if(code===stamp)return;
   stamp=code;
+  $('#guard').hidden=!selected;
+  $('#guard').textContent=selected?.guard?'解除':'防衛';
+  $('#guard').setAttribute('aria-pressed',String(!!selected?.guard));
   $('#enemy').textContent=game.players[1].base.hp;$('#mine').textContent=p.base.hp;
   $('time').textContent='0'+Math.floor(t/60)+':'+String(t%60).padStart(2,'0');
   $('#count').textContent=m+'/'+cap;
@@ -73,9 +76,10 @@ function draw(){
   if(pick!==-1||selected){
     for(let y=0;y<H;y++)for(let x=0;x<W;x++){
       if(pick!==-1&&(!home(0,y)||game.at(x,y)))continue;
-      ctx.fillStyle=pick<0?'#13284712':mode?'#bd84ff64':'#00c7ff54';
+      const safe=selected&&game.inRecovery(0,{x,y});
+      ctx.fillStyle=safe?'#00b57468':pick<0?'#13284712':mode?'#bd84ff64':'#00c7ff54';
       ctx.fillRect(x*cw+1,y*ch+1,cw-2,ch-2);
-      ctx.strokeStyle=pick<0?'#ffffff55':'#c9ffff';ctx.lineWidth=1;ctx.strokeRect(x*cw+1,y*ch+1,cw-2,ch-2);
+      ctx.strokeStyle=safe?'#92ffd6':pick<0?'#ffffff55':'#c9ffff';ctx.lineWidth=1;ctx.strokeRect(x*cw+1,y*ch+1,cw-2,ch-2);
     }
   }
   if(selected?.order){
@@ -109,6 +113,7 @@ function draw(){
     ctx.fillStyle=u.s?'#ff3449':'#009dff';ctx.fillRect(x-len/2,yy,len*u.hp/u.max,5);
     ctx.fillStyle='#ffffff70';ctx.fillRect(x-len/2,yy,len*u.hp/u.max,1.5);
     if(!base)label(u.hp,x+len*.39,yy+4,'white',Math.max(11,size*.23));
+    if(u.guard)label('守',x-size*.31,y+size*.24,'#9effce',13);
   }
   fx=fx.filter(e=>now-e.born<850);
   for(const e of fx){
@@ -148,7 +153,7 @@ function tap(e){
     if(selected)note(cards[u.id].name+' · 移動先か攻撃する敵を指定');
   }else if(selected&&(!u||u.s)){
     const err=game.command(selected,u?.x??x,u?.y??y);
-    note(err||(u?'攻撃指示 · 対象を追跡':'移動指示 · 到着後は自動戦闘'));
+    note(err||(u?'攻撃指示 · 対象を追跡':selected.guard?'移動後にその場で防衛':'移動後は自動進軍'));
   }else if(u){
     const id=game.visible(u,0);
     note((id===null?'未偵察の晶石':id===8?'本陣':cards[id].name)+' · 残り耐久 '+u.hp);
@@ -181,6 +186,12 @@ document.addEventListener('pointercancel',()=>drag=null);
 $('#summon').onclick=()=>{mode=false;selected=null;until=0;if(pick<0)note('カードを選んで自陣に召喚')};
 $('#gem').onclick=()=>{mode=true;selected=null;until=0;if(pick<0)note('カードを選んで自陣に晶石を配置')};
 $('#run').onclick=()=>{if(game.result===null){game.paused=!game.paused;until=0;acc=0}};
+$('#guard').onclick=()=>{
+  if(!selected||game.result!==null)return;
+  game.toggleGuard(selected);
+  note(selected.guard?(selected.order?'移動先で防衛':'その場で迎撃します'):'防衛解除 · 自動進軍');
+  sync();
+};
 function panel(help=false){
   const end=game.result!==null;
   resume=!game.paused;game.paused=true;drag=null;
@@ -189,7 +200,9 @@ function panel(help=false){
     '<b>① 召喚か晶石化を選ぶ</b><p>手札を自陣の下3列にドラッグ、またはカードと空きマスを順にタップ。同じカードを再タップで解除。使用後は順に補充されます。</p>'+
     '<b>② 晶石で上限を増やす</b><p>マナは2秒で1回復。晶石化は無料で8秒に1回。上限は3から最大10。破壊されると上限が1下がり、超過分も失います。</p>'+
     '<b>③ 味方を動かす</b><p>味方を選び、空きマスで移動、敵で追跡攻撃。ドラッグも可能。普段は近くの敵へ自動進軍。位置を指定した移動の後も自動戦闘に戻ります。召喚は同時に9体まで。</p>'+
-    '<b>④ 正体を見破る</b><p>晶石は動けず通常攻撃もしません。元の耐久と特性は維持。偵察か特性発動で正体が判明します。敵の「？」には自爆が潜んでいるかも。</p>'+
+    '<b>④ 緑の範囲で回復・防衛</b><p>味方を選ぶと回復範囲が緑に光ります。晶石から2マス、本陣から1マス以内（斜め含む）の味方モンスター全員が2秒ごとに耐久＋1。重なっても1回です。若葉の精の固有回復は別に発動します。</p>'+
+    '<p>味方を選んで「防衛」を押すと追跡をやめ、射程内の敵を迎撃します。「守」の味方に移動先を指示すると到着後に防衛します。「解除」か敵への攻撃指示で防衛を終了します。</p>'+
+    '<b>⑤ 正体を見破る</b><p>晶石は動けず通常攻撃もしません。元の耐久と特性は維持。偵察か固有特性の発動で正体が判明します。共通の範囲回復では正体は分かりません。</p>'+
     '<b>左上はコスト、下は ⚔攻撃 ♥耐久 »速度</b>'+cards.map(c=>'<p>'+c.name+'　'+c.info+'</p>').join('')+
     '<p>停止中も配置・指示ができます。別タブに移ると停止します。保存機能はなく、再読み込みで初期状態に戻ります。</p>':
     '<h2>'+ (end?['勝利！','敗北','引き分け'][game.result]:'浮島の晶石バトル')+'</h2>'+
@@ -222,7 +235,7 @@ function frame(ts){
   last=ts;
   for(const e of game.events.splice(0))fx.push({...e,born:now});
   fx=fx.slice(-18);sync();
-  const view=[game.serial,game.t,selected?.key,pick,mode,selected?.order?.target?.key,selected?.order?.x,selected?.order?.y].join('/');
+  const view=[game.serial,game.t,selected?.key,selected?.guard,pick,mode,selected?.order?.target?.key,selected?.order?.x,selected?.order?.y].join('/');
   if(dirty||drag||fx.length||view!==frame.view||frame.wasMoving){
     draw();frame.view=view;dirty=false;frame.wasMoving=!!drag||fx.length>0;
   }
