@@ -2,7 +2,48 @@ const {test}=require('node:test');
 const {readFileSync}=require('node:fs');
 const {join}=require('node:path');
 const assert=require('node:assert/strict');
-const {Game,cards,presets,validDeck,pool}=require('./engine.js');
+const {Game,cards,presets,validDeck,pool,secondsLeft,MATCH_SECONDS}=require('./engine.js');
+// All other rule tests use simulation seconds. Drive the public frame clock here.
+function runSeconds(g,seconds){
+ for(let i=0;i<Math.round(seconds*20);i++)g.advanceReal(.05);
+}
+test('half speed: mana for both sides, healing and six minute timeout',()=>{
+ const g=new Game();g.aiAt=999;
+ assert.equal(secondsLeft(MATCH_SECONDS),360);
+ for(const p of g.players)p.mana=0;
+ const gem=g.add(0,'gem',2,1,7);gem.hp=8;
+ runSeconds(g,5);assert.equal(g.t,0);g.paused=false;
+ runSeconds(g,3.95);assert.ok(g.players.every(p=>p.mana<1));
+ runSeconds(g,.05);assert.ok(g.players.every(p=>p.mana===1));
+ runSeconds(g,1.95);assert.equal(gem.hp,8);
+ runSeconds(g,.05);assert.equal(gem.hp,9);
+ runSeconds(g,353.95);assert.equal(g.result,null);
+ assert.equal(secondsLeft(MATCH_SECONDS-g.t),1);
+ runSeconds(g,.05);assert.equal(g.result,2);assert.ok(g.paused);
+});
+test('real seconds: wolf, dragon, guardian, strike and CPU intervals',()=>{
+ for(const [id,delay] of [[1,1.2],[5,2],[2,6]]){
+  const g=new Game(),u=g.add(0,'unit',id,2,8);
+  g.aiAt=999;g.paused=false;g.command(u,2,4);runSeconds(g,.9);
+  assert.equal(u.y,7);runSeconds(g,delay-.05);assert.equal(u.y,7);
+  runSeconds(g,.05);assert.equal(u.y,6);
+ }
+ const g=new Game(),v=g.add(1,'gem',2,1,5);
+ g.add(0,'unit',1,1,6);g.paused=false;
+ runSeconds(g,4.45);assert.equal(v.hp,10);
+ runSeconds(g,.05);assert.equal(v.hp,8);
+ const times=[];g.cpu=()=>times.push(g.t*2);
+ runSeconds(g,20);assert.deepEqual(times,[6,15,24]);
+});
+test('real cooldowns and duration messages agree',()=>{
+ const g=new Game(),p=g.players[0];
+ prepare(g,2,0,0);prepare(g,1,0,1);
+ assert.equal(g.place(0,0,true,1,7),'');assert.match(g.place(0,1,true,2,7),/16秒/);
+ assert.equal(g.exchange(0,3),'');assert.match(g.exchange(0,4),/30秒/);
+ g.aiAt=999;g.paused=false;runSeconds(g,16);
+ assert.equal(g.place(0,1,true,2,7),'');assert.equal(secondsLeft(p.swapAt-g.t),14);
+ runSeconds(g,14);assert.equal(g.exchange(0,4),'');
+});
 test('opening wolves trade lethal strikes regardless of array order',()=>{
  for(const reverse of [false,true]){
   const g=new Game(true);g.aiAt=999;

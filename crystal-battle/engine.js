@@ -1,5 +1,8 @@
 'use strict';
 const Battle = (() => {
+  // All rules share one simulation clock. Only the frame loop and UI convert seconds.
+  const RATE=0.5, MATCH_SECONDS=180;
+  const secondsLeft=duration=>Math.max(0,Math.ceil(duration/RATE-1e-8));
   const MOVE_SECONDS=3, RECOVERY_SECONDS=3, LEAF_SECONDS=6;
   // name, attack, health, speed, mana, base attack range, rules
   const cards = [
@@ -7,21 +10,21 @@ const Battle = (() => {
     ['氷狼',2,3,5,2,1,'高速で目標を追う近接型'],
     ['岩の守護者',1,12,1,4,1,'耐久12の前衛。晶石の壁にも最適'],
     ['偵察フクロウ',1,2,5,2,2,'2マス以内の敵晶石を見破る。射程2'],
-    ['若葉の精',1,2,3,1,1,LEAF_SECONDS+'秒ごとに周囲の傷ついた味方1体を2回復（本陣以外）'],
+    ['若葉の精',1,2,3,1,1,secondsLeft(LEAF_SECONDS)+'秒ごとに周囲の傷ついた味方1体を2回復（本陣以外）'],
     ['赤竜',3,8,3,5,2,'射程2の遠距離攻撃'],
     ['溶岩の巨人',3,15,2,6,1,'攻撃3・耐久15の大型前衛']
   ].map(([name,atk,hp,speed,cost,range,info],id)=>({id,name,atk,hp,speed,cost,range,info}));
   const spells=[
     ['雷撃',1,'敵単体','敵モンスター1体に3ダメージ'],
     ['火球',2,'範囲','3×3の敵モンスターに2ダメージ',1],
-    ['マナシールド',1,'味方','4秒間、味方1体の次の被ダメージを無効化'],
+    ['マナシールド',1,'味方','8秒間、味方1体の次の被ダメージを無効化'],
     ['帰還',1,'味方','味方1体を本陣の隣へ転送し、耐久を最大3回復して防衛'],
     ['突風',1,'範囲','3×3の敵を敵陣方向へ最大2マス押す',1],
     ['引力',2,'範囲','5×5の敵味方を中心へ最大2マス引く',2],
     ['晶石移設',0,'自晶石','自分の晶石を選び、自陣の空きマスへ移す'],
     ['強制起動',0,'自晶石','自分の晶石を破壊し、破壊時特性を発動'],
-    ['魔力遮断',1,'敵晶石','敵晶石の回復と特性を6秒停止'],
-    ['魔力の前借り',0,'マナ','マナ＋3（上限まで）。自然回復を8秒停止']
+    ['魔力遮断',1,'敵晶石','敵晶石の回復と特性を12秒停止'],
+    ['魔力の前借り',0,'マナ','マナ＋3（上限まで）。自然回復を16秒停止']
   ].map(([name,cost,kind,info,radius=0],i)=>({id:9+i,name,cost,kind,info,radius,spell:true}));
   // IDs 7 and 8 are reserved for the crystal and stronghold sprites.
   for(const c of spells)cards[c.id]=c;
@@ -120,7 +123,7 @@ const Battle = (() => {
       const p=this.players[s];
       if(this.result!==null)return '対戦は終了しました';
       if(!Number.isInteger(i)||i<0||i>=p.hand.length)return '交換するカードを選択';
-      if(this.t+1e-8<p.swapAt)return '交換まであと'+Math.ceil(p.swapAt-this.t)+'秒';
+      if(this.t+1e-8<p.swapAt)return '交換まであと'+secondsLeft(p.swapAt-this.t)+'秒';
       this.refill(p,i);
       p.swapAt=this.t+15;
       return '';
@@ -159,7 +162,7 @@ const Battle = (() => {
       if(!inside(x,y)||!home(s,y))return '自陣の3列に配置できます';
       if(this.at(x,y))return '空いているマスを選択';
       if(gem&&this.cap(s)>=10)return 'マナ上限は最大10です';
-      if(gem&&p.ready>this.t)return '晶石化まであと'+Math.ceil(p.ready-this.t)+'秒';
+      if(gem&&p.ready>this.t)return '晶石化まであと'+secondsLeft(p.ready-this.t)+'秒';
       if(!gem&&Math.floor(p.mana+1e-8)<c.cost)return this.cap(s)<c.cost?'先に晶石化で上限を増やしてください':'マナが'+(c.cost-Math.floor(p.mana))+'不足しています';
       if(!gem&&this.units.filter(u=>u.s===s&&u.type==='unit').length>=9)return '召喚は同時に9体まで';
       this.formationOpen=false;
@@ -459,15 +462,18 @@ const Battle = (() => {
         if(!this.at(x,y)){this.place(1,p.hand.indexOf(choice.id),gem,x,y);return}
       }
     }
+    advanceReal(dt){
+      this.tick(dt*RATE);
+    }
     tick(dt){
       if(this.paused||this.result!==null)return;
       this.beforeStart=false;
-      this.t+=dt;
+      this.t=Math.round((this.t+dt)*1e9)/1e9;
       this.players.forEach((p,s)=>{
         const active=Math.max(0,Math.min(dt,this.t-p.freeze));
         p.mana=Math.min(this.cap(s),Math.round((p.mana+active/2)*1e6)/1e6);
       });
-      if(this.t>=this.aiAt){this.cpu();this.aiAt=this.t+[7,4.5,2.6][this.level]}
+      if(this.t+1e-8>=this.aiAt){this.cpu();this.aiAt=this.t+[7,4.5,2.6][this.level]}
       if(this.result!==null)return;
       const actors=this.units.filter(u=>u.hp>0&&u.type!=='base').sort((a,b)=>a.key-b.key);
       for(const u of actors)this.support(u);
@@ -482,9 +488,9 @@ const Battle = (() => {
     }
     checkResult(){
       const [a,b]=this.players.map(p=>p.base.hp);
-      if(!a||!b||this.t>=180){this.result=a===b?2:a>b?0:1;this.paused=true}
+      if(!a||!b||this.t>=MATCH_SECONDS){this.result=a===b?2:a>b?0:1;this.paused=true}
     }
   }
-  return {Game,cards,spells,W,H,home,pool,presets,validDeck};
+  return {Game,cards,spells,W,H,home,pool,presets,validDeck,MATCH_SECONDS,secondsLeft};
 })();
 if(typeof module!=='undefined')module.exports=Battle;
