@@ -7,15 +7,26 @@
 </head>
 <body>
 <main>
-<header><button id="menu" aria-label="メニュー">☰</button><strong class="red">♦ <span id="enemy"></span></strong><time></time><strong class="blue">♦ <span id="mine"></span></strong><button id="help" aria-label="遊び方">？</button></header>
+<header><button id="menu" aria-label="メニュー">☰</button><button id="editDeck">デッキ</button><strong class="red">♦ <span id="enemy"></span></strong><time></time><strong class="blue">♦ <span id="mine"></span></strong><button id="help" aria-label="遊び方">？</button></header>
 <section id="field"><canvas id="board" aria-label="戦場 上が敵陣、下が自陣"></canvas></section>
 <footer>
-<div class="bar"><div id="meter"></div><b id="count"></b><button id="arrange">布陣</button><button id="run">▶ 開始</button></div>
+<div class="bar"><div id="meter"></div><b id="count"></b><button id="redraw">引き直し</button><button id="arrange">布陣</button><button id="run">▶ 開始</button></div>
 <div class="actions"><button id="summon">召喚</button><button id="gem">晶石化</button><button id="guard" hidden>防衛</button><button id="cancel" hidden>取消</button><button id="cast" hidden>発動</button><button id="swap" hidden>交換</button><div id="hint" aria-live="polite"></div></div>
 <div id="hand"></div>
 <div id="next">次の1枚 <span id="nextKind"></span><span id="nextCard"></span></div>
 </footer>
 </main>
+<dialog id="builder" aria-label="デッキ構築">
+<div class="buildTop">
+<div class="line"><select id="slots" aria-label="保存枠"></select><button id="manage">管理</button><button id="exitDeck" aria-label="閉じる">×</button></div>
+<div id="summary"></div><div id="curve" aria-label="コスト別の枚数"></div>
+<div id="filters" class="line"><button>全種類</button><button>モンスター</button><button>魔法</button><button>採用中</button></div>
+</div>
+<div id="catalog"></div>
+<div class="buildBottom"><div id="deckHint" role="status"></div><button id="applyDeck">このデッキで対戦準備</button></div>
+</dialog>
+<dialog id="deckTools" aria-label="デッキ管理"></dialog>
+<dialog id="redrawPanel" aria-label="手札の引き直し"><h2>手札の引き直し</h2><p>戻すカードを選んでください。まとめて1回だけ引き直せます。</p><div id="choices"></div><button id="confirmDraw"></button><button id="keepHand">戻る</button></dialog>
 <dialog id="panel"><div id="content"></div><button id="close">閉じる</button></dialog>
-<script src="engine.js"></script><script src="effects.js"></script><script src="game.js"></script>
+<script src="engine.js"></script><script src="effects.js"></script><script src="decks.js"></script><script src="game.js"></script>
 </body></html>

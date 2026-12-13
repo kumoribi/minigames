@@ -13,7 +13,7 @@ const rects=[[49,14,320,366],[390,43,425,326],[830,38,410,357],[21,423,377,342],
   [416,409,349,358],[765,419,489,351],[4,801,459,404],[476,808,225,382],[735,805,518,397]];
 const palette=['#ff8221','#37b4ff','#9eda40','#4d8cf4','#c9ed57','#e74d24','#ff6811'];
 palette[19]='#f6c02c';palette[20]='#1fb997';
-let game,opening=true,level=1,pick=-1,mode=false,selected=null,drag=null,fx=[],message='',until=0;
+let game,opening=false,level=1,pick=-1,mode=false,selected=null,drag=null,fx=[],message='',until=0;
 let dirty=true,w,h,cw,ch,size,last=0,acc=0,now=0,handKey='',stamp='',resume=false;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const X=x=>(x+.5)*cw,Y=y=>(y+.5)*ch;
@@ -42,9 +42,12 @@ function resize(){
   cw=w/W;ch=h/H;size=Math.min(cw,ch);stamp='';dirty=true;
 }
 function note(t){message=t;until=performance.now()+2100}
+const collection=Decks.load();
 function start(){
   forming=false;held=null;
-  game=new Game(opening,level,Date.now());
+  game=new Game(opening,level,Date.now(),collection.active.ids);
+  $('#editDeck').title=collection.active.name;
+  $('#editDeck').setAttribute('aria-label','デッキ編集 · '+collection.active.name);
   pick=-1;selected=drag=null;mode=false;fx=[];until=0;acc=0;
   aim=source=null;resume=false;stamp='';handKey='';dirty=true;sync();
 }
@@ -78,11 +81,13 @@ function sync(){
   if(source&&source.hp<=0){source=null;note('移設する晶石を選び直してください')}
   const spell=currentSpell(),freeze=Math.max(0,Math.ceil(p.freeze-game.t));
   const tip=now<until?message:forming?(held?cards[held.id].name+' → 光る空きマスへ':'青の味方か晶石を選び、空きマスへ。完了で戻る'):source?'移設先の空きマスを選択':aim?'範囲を確認して「発動」':info?(mode?'晶石化 · 耐久'+info.hp+' / ':'')+info.info:
-    selected?describePlan(selected):game.t===0?'カードを選択 · 不要な手札は交換できます':game.paused?'停止中 · 配置や指示ができます':'味方を選択して移動・防衛・攻撃';
+    selected?describePlan(selected):game.t===0?collection.active.name+' · カードを選び下3列に配置':game.paused?'停止中 · 配置や指示ができます':'味方を選択して移動・防衛・攻撃';
   const cooldown=Math.max(0,Math.ceil(p.swapAt-game.t-1e-8));
-  const code=[cooldown,forming,game.canArrange(),p.deck[0],t,wait,cap,Math.floor(p.mana*20),game.paused,game.players[0].base.hp,game.players[1].base.hp,tip,mode,selected?.key,selected?.guard,pick,freeze,!!aim].join('|');
+  const code=[game.canRedraw(0),game.beforeStart,cooldown,forming,game.canArrange(),p.deck[0],t,wait,cap,Math.floor(p.mana*20),game.paused,game.players[0].base.hp,game.players[1].base.hp,tip,mode,selected?.key,selected?.guard,pick,freeze,!!aim].join('|');
   if(code===stamp)return;
   stamp=code;
+  $('#editDeck').hidden=!game.beforeStart;
+  $('#redraw').hidden=!game.canRedraw(0)||forming;
   $('#arrange').hidden=!game.canArrange();
   $('#arrange').textContent=forming?'完了':'布陣';
   $('#arrange').classList.toggle('active',forming);
@@ -336,7 +341,7 @@ document.addEventListener('pointerup',e=>{
 document.addEventListener('pointercancel',()=>drag=null);
 $('#summon').onclick=()=>{mode=false;selected=null;until=0;if(pick<0)note('カードを選んで自陣に召喚')};
 $('#gem').onclick=()=>{mode=true;selected=null;until=0;if(pick<0)note('カードを選んで自陣に晶石を配置')};
-$('#run').onclick=()=>{if(game.result===null){forming=false;held=null;game.formationOpen=false;game.paused=!game.paused;until=0;acc=0;dirty=true;sync()}};
+$('#run').onclick=()=>{if(game.result===null){forming=false;held=null;game.beforeStart=false;game.formationOpen=false;game.paused=!game.paused;until=0;acc=0;dirty=true;sync()}};
 $('#guard').onclick=()=>{
   if(!selected||game.result!==null)return;
   game.toggleGuard(selected);
@@ -348,7 +353,7 @@ function panel(help=false){
   resume=!game.paused;game.paused=true;drag=null;
   $('#content').innerHTML=help?
     '<h2>浮島の晶石バトル</h2><p>左上のメニューで難易度と初期配置を選べます。3分以内に赤い本陣を破壊。時間切れは本陣の残り耐久で判定します。同点は引き分けです。</p>'+
-    '<b>開戦前の布陣</b><p>前線から始めるときは「布陣」で青の味方を選び、光る空きマスに移せます。モンスターは下4列、晶石は下3列。「完了」で通常操作へ。開始するかカードを使用すると布陣は終了します。</p>'+
+    '<b>デッキと引き直し</b><p>本陣のみ、マナ3で準備開始。「デッキ」で5枠を編集し、20枚ちょうど、同名3枚までで対戦準備。金枠と紫枠の比率は自由です。CPUは構築済み5種からランダムに選びます。「引き直し」は最初の使用・交換・開戦より前に1回。選んだ分を補充した後、戻したカードを山札に混ぜます。通常の交換も別に使えます。</p><b>開戦前の布陣</b><p>前線から始めるときはデッキ外の初期戦力があります。「布陣」で青の味方を選び、光る空きマスに移せます。モンスターは下4列、晶石は下3列。「完了」で通常操作へ。開始するかカードを使用すると布陣は終了します。</p>'+
     '<b>① 召喚か晶石化を選ぶ</b><p>手札を自陣の下3列にドラッグ、またはカードと空きマスを順にタップ。同じカードを再タップで解除。手札の下に次の1枚の種類・名前・コストが出ます。</p>'+
     '<b>② 晶石で上限を増やす</b><p>マナは2秒で1回復。晶石化は無料で8秒に1回。上限は3から最大10。破壊されると上限が1下がり、超過分も失います。</p>'+
     '<b>③ 味方を動かす</b><p>味方を選び、空きマスで移動、敵で追跡攻撃。ドラッグも可能。普段は近くの敵へ自動進軍。位置を指定した移動の後も自動戦闘に戻ります。召喚は同時に9体まで。</p>'+
@@ -359,18 +364,18 @@ function panel(help=false){
     '<b>⑤ 正体を見破る</b><p>晶石は動けず通常攻撃もしません。元の耐久と特性は維持。偵察か固有特性の発動で正体が判明します。共通の範囲回復では正体は分かりません。</p>'+
     '<b>⑥ 魔法を使う</b><p>紫枠が魔法、金枠がモンスターです。魔法は晶石化できません。単体魔法はカードと紫の対象を順にタップ、またはドラッグで即発動。範囲魔法は着弾点を選び、橙色の範囲を見て「発動」。移設は晶石、移設先の順に指定します。前借りは「発動」で確定します。</p>'+
     '<p>「盾」は防護、「封」は遮断の残り秒数。同じ効果は時間のみ更新。魔法で直接本陣を攻撃することはできません。突風・引力は障害物の手前で止まります。停止中も魔法を使えます。</p>'+
-    '<b>⑦ 手札の補充と交換</b><p>モンスター9枚と魔法10枚を混ぜて5枚引きます。すべて魔法やすべてモンスターになることもあります。使用したカードは山札の一番下へ戻り、次の1枚が同じ枠に入ります。不要なカードを選んで「交換」すれば、効果を使わずに同じ手順で引き直せます。全枠共通で、無料で開戦前から使え、再使用は試合時間で15秒後です。</p>'+
+    '<b>⑦ 手札の補充と交換</b><p>自分のデッキ20枚を混ぜて5枚引きます。すべて魔法やすべてモンスターになることもあります。使用したカードは山札の一番下へ戻り、次の1枚が同じ枠に入ります。不要なカードを選んで「交換」すれば、効果を使わずに同じ手順で引き直せます。全枠共通で、無料で開戦前から使え、再使用は試合時間で15秒後です。</p>'+
     '<b>耐久1の晶石に注意</b><p>爆裂・黄金・分裂の3種類。黄金は破壊後のマナ上限まで回復。分裂は召喚上限9体まで。魔力遮断中はどの晶石も破壊時の特性が働きません。</p>'+
     '<b>左上はコスト、下は ⚔攻撃 ♥耐久 »速度</b>'+cards.map(c=>'<p>'+c.name+'（'+(c.id===21?'分裂専用':c.cost)+'） '+c.info+'</p>').join('')+
-    '<p>停止中も配置・指示ができます。別タブに移ると停止します。保存機能はなく、再読み込みで初期状態に戻ります。</p>':
+    '<p>停止中も配置・指示ができます。別タブに移ると停止します。デッキと編集中の内容はこのブラウザに自動保存します。対戦は保存されず、再読み込みで本陣から準備し直します。</p>':
     '<h2>'+ (end?['勝利！','敗北','引き分け'][game.result]:'浮島の晶石バトル')+'</h2>'+
     (end?'<p>本陣の耐久　自軍 '+game.players[0].base.hp+' ／ 敵軍 '+game.players[1].base.hp+'</p>':'')+
-    '<label>開始時の盤面<select id="opening"><option>前線から（晶石3個・2体）</option><option>本陣のみ（マナ3）</option></select></label><br>'+
+    '<label>開始時の盤面<select id="opening"><option>本陣のみ（マナ3）</option><option>前線から（晶石3個・2体）</option></select></label><br>'+
     '<label>CPUの強さ<select id="level"><option>やさしい</option><option>ふつう</option><option>むずかしい</option></select></label>'+
     '<button id="new">新しい対戦を準備</button><a id="home" href="../index.html">ミニゲーム集へ</a>';
   if(!help){
-    $('#opening').selectedIndex=+!opening;$('#level').selectedIndex=level;
-    $('#new').onclick=()=>{opening=!$('#opening').selectedIndex;level=$('#level').selectedIndex;start();$('#panel').close()};
+    $('#opening').selectedIndex=+opening;$('#level').selectedIndex=level;
+    $('#new').onclick=()=>{opening=!!$('#opening').selectedIndex;level=$('#level').selectedIndex;start();$('#panel').close()};
     if(art.src.startsWith('data:'))$('#home').remove();
   }
   $('#close').textContent=end?'盤面を見る':'閉じる';
@@ -399,7 +404,8 @@ function frame(ts){
   }
   requestAnimationFrame(frame);
 }
-magicArt.onload=art.onload=()=>{handKey='';dirty=true;sync()};
+Decks.bind(collection);
+magicArt.onload=art.onload=()=>{handKey='';dirty=true;sync();Decks.repaint()};
 magicArt.src='spells.webp';
 art.src='atlas.webp';
 start();new ResizeObserver(resize).observe(board);resize();requestAnimationFrame(frame);

@@ -1,6 +1,6 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {Game,cards}=require('./engine.js');
+const {Game,cards,presets,validDeck,pool}=require('./engine.js');
 test('opening wolves trade lethal strikes regardless of array order',()=>{
  for(const reverse of [false,true]){
   const g=new Game(true);g.aiAt=999;
@@ -56,13 +56,14 @@ test('targeting and generic damage effects preserve crystal secrecy',()=>{
 // Set up known draws without duplicating or removing cards.
 function prepare(g,id,s=0,slot=3){
  const p=g.players[s],a=[...p.hand,...p.deck];
- const k=a.indexOf(id);assert.ok(k>=0);
+ let k=a.indexOf(id);
+ if(k<0){k=a.findLastIndex(v=>a.indexOf(v)!==a.lastIndexOf(v));assert.ok(k>=0);a[k]=id}
  [a[slot],a[k]]=[a[k],a[slot]];
  p.hand=a.slice(0,5);p.deck=a.slice(5);
 }
 function checkDeck(p){
- assert.equal(p.hand.length,5);assert.equal(p.deck.length,14);
- assert.deepEqual([...p.hand,...p.deck].sort((a,b)=>a-b),[0,1,2,3,4,5,6,9,10,11,12,13,14,15,16,17,18,19,20]);
+ assert.equal(p.hand.length,5);assert.equal(p.deck.length,15);
+ assert.ok(validDeck([...p.hand,...p.deck]));
 }
 test('spells reject invalid targets, mana shortages, crystal conversion and finished matches',()=>{
  const g=new Game(true),p=g.players[0];prepare(g,9);prepare(g,11,0,4);prepare(g,0,0,0);const before=JSON.stringify(p);
@@ -246,9 +247,9 @@ test('win, loss, draw and timeout',()=>{
   g.tick(.05);assert.equal(g.result,r);assert.ok(g.paused);assert.ok(g.place(0,0,false,1,7));
  }
 });
-test('all hand compositions occur, including at easy level, with 19 distinct cards',()=>{
+test('all hand compositions occur, including at easy level, with a 20-card deck',()=>{
  const orders=new Set(),fragile=new Set(),counts=new Set();
- for(let seed=0;seed<600;seed++){
+ for(let seed=0;seed<3000;seed++){
   const g=new Game(true,0,seed),p=g.players[0];
   assert.deepEqual(p,new Game(true,0,seed).players[0]);
   for(const side of g.players)checkDeck(side);
@@ -260,7 +261,7 @@ test('all hand compositions occur, including at easy level, with 19 distinct car
  assert.ok(orders.size>500);assert.deepEqual(fragile,new Set([0,19,20]));
 });
 test('both sides rotate every slot for free on the same 15s cooldown per side',()=>{
- const g=new Game();
+ const g=new Game(true);
  for(const s of [0,1]){
   const p=g.players[s];assert.ok(g.exchange(s,-1));assert.ok(g.exchange(s,5));
   for(let n=0;n<40;n++){
@@ -274,7 +275,7 @@ test('both sides rotate every slot for free on the same 15s cooldown per side',(
  g.t=600;g.result=1;assert.ok(g.exchange(0,3));
 });
 test('monster in last slot draws a spell, spell in first slot draws a monster',()=>{
- const g=new Game(),p=g.players[0];
+ const g=new Game(true),p=g.players[0];
  prepare(g,1,0,4);prepare(g,9,0,0);prepare(g,11,0,5);prepare(g,3,0,6);
  assert.equal(g.place(0,4,false,0,7),'');assert.equal(p.hand[4],11);assert.equal(p.deck.at(-1),1);
  assert.equal(g.cast(0,0,1,3),'');assert.equal(p.hand[0],3);assert.equal(p.deck.at(-1),9);checkDeck(p);
@@ -286,7 +287,7 @@ test('approved attack values, spell costs and full recall healing',()=>{
  assert.equal(g.cast(0,3,1,5),'');assert.equal(u.hp,9);assert.ok(u.guard);
 });
 test('formation only moves original friendly pieces to free legal tiles before play',()=>{
- const g=new Game(),gem=g.at(3,8),wolf=g.at(2,6);
+ const g=new Game(true),gem=g.at(3,8),wolf=g.at(2,6);
  for(const u of [g.at(1,3),g.at(3,9),null])assert.ok(g.arrange(u,0,8));
  assert.ok(g.arrange(gem,0,6));assert.ok(g.arrange(wolf,5,6));
  assert.ok(g.arrange(wolf,1,5));assert.ok(g.arrange(wolf,-1,7));
@@ -294,7 +295,7 @@ test('formation only moves original friendly pieces to free legal tiles before p
  assert.equal(g.at(0,7),gem);assert.equal(g.at(0,6),wolf);assert.equal(g.players[0].mana,4);
  prepare(g,1,0,1);assert.ok(g.place(0,1,false,0,6));assert.ok(g.canArrange());
  g.place(0,1,false,1,7);assert.ok(g.arrange(wolf,2,6));
- const h=new Game();prepare(h,11);h.cast(0,3,2,6);assert.ok(!h.canArrange());
+ const h=new Game(true);prepare(h,11);h.cast(0,3,2,6);assert.ok(!h.canArrange());
  h.paused=false;h.tick(.1);h.paused=true;assert.ok(!h.canArrange());
 });
 test('gold respects post-break cap and mute, and cannot pay twice',()=>{
@@ -316,6 +317,53 @@ test('split uses free adjacent cells, never exceeds nine and children cannot spl
  }
  const g=new Game(false),bomb=g.add(1,'unit',0,3,4);g.add(0,'unit',20,3,5);
  g.hurt(bomb,1);assert.equal(g.units.filter(u=>u.id===21&&u.hp).length,2);
+});
+test('custom decks, presets, invalid counts and generated-only cards',()=>{
+ assert.deepEqual(presets.map(p=>p.ids.filter(id=>!cards[id].spell).length),[12,15,13,11,8]);
+ const opponents=new Set();
+ for(const p of presets){
+  assert.ok(validDeck(p.ids));const original=p.ids.slice();
+  for(let i=0;i<30;i++){
+   const g=new Game(false,1,i,p.ids);opponents.add(g.cpuPreset);
+   for(const s of [0,1]){
+    const player=g.players[s],ids=s?presets[g.cpuPreset].ids:p.ids;
+    assert.deepEqual([...player.hand,...player.deck].sort(),ids.slice().sort());
+   }
+  }
+  assert.deepEqual(p.ids,original);
+ }
+ assert.equal(opponents.size,5);
+ for(const bad of [[],pool,[...pool,21],[...pool,7],[...pool,8],Array(20).fill(0),[...pool,1,2]]){
+  assert.throws(()=>new Game(false,1,1,bad));
+ }
+ for(const type of [true,false]){
+  const ids=pool.filter(id=>!!cards[id].spell===type).flatMap(id=>[id,id,id]).slice(0,20);
+  const g=new Game(false,1,10,ids);
+  assert.ok(g.players[0].hand.every(id=>!!cards[id].spell===type));
+ }
+});
+test('mulligan keeps unselected cards and conserves all copies without spending mana',()=>{
+ for(let mask=1;mask<32;mask++){
+  const g=new Game(),p=g.players[0],hand=p.hand.slice(),deck=p.deck.slice();
+  const slots=hand.flatMap((_,i)=>mask&(1<<i)?[i]:[]);
+  assert.equal(g.units.length,2);assert.equal(g.mulligan(0,slots),'');
+  slots.forEach((i,j)=>hand[i]=deck[j]);assert.deepEqual(p.hand,hand);
+  assert.deepEqual([...p.hand,...p.deck].sort(),presets[0].ids.slice().sort());
+  assert.equal(p.mana,3);assert.equal(p.swapAt,0);assert.ok(g.mulligan(0,[1]));
+ }
+});
+test('invalid mulligans do not consume the offer, card actions and play close it',()=>{
+ for(const action of ['place','cast','exchange','tick']){
+  const g=new Game(true);prepare(g,1,0,0);prepare(g,9,0,1);
+  const saved=JSON.stringify(g);
+  for(const bad of [[],[0,0],[5],[-1],[1.5]])assert.ok(g.mulligan(0,bad));
+  assert.equal(JSON.stringify(g),saved);assert.ok(g.canRedraw(0));
+  if(action==='place')assert.equal(g.place(0,0,true,1,7),'');
+  if(action==='cast')assert.equal(g.cast(0,1,1,3),'');
+  if(action==='exchange')assert.equal(g.exchange(0,0),'');
+  if(action==='tick'){g.paused=false;g.tick(.05);g.paused=true}
+  assert.ok(g.mulligan(0,[0]));
+ }
 });
 test('36 seeded CPU games have legal positions, bounded mana and finish',()=>{
  for(let n=0;n<36;n++){

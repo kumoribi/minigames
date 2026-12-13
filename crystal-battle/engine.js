@@ -28,25 +28,52 @@ const Battle = (() => {
   cards[19]={id:19,name:'黄金スライム',atk:1,hp:1,speed:4,cost:1,range:1,info:'破壊時にマナ＋2（上限まで）'};
   cards[20]={id:20,name:'分裂スライム',atk:1,hp:1,speed:3,cost:2,range:1,info:'破壊時、周囲8マスの空きに子を最大2体出す'};
   cards[21]={id:21,name:'子スライム',atk:1,hp:1,speed:3,cost:0,range:1,info:'分裂で出現。子は分裂しない'};
+  const pool=[0,1,2,3,4,5,6,19,20,...spells.map(c=>c.id)];
+  const presets=[
+    ['バランス型',[0,1,1,2,2,3,4,4,5,6,19,20,9,9,10,11,12,13,16,17]],
+    ['速攻型',[0,0,1,1,1,3,3,4,4,19,19,19,20,20,20,9,9,11,13,18]],
+    ['重量級',[1,2,2,2,3,4,4,5,5,6,6,19,19,9,10,11,11,12,17,18]],
+    ['自爆コンボ',[0,0,0,1,2,3,4,19,19,20,20,10,13,14,14,15,15,16,16,16]],
+    ['魔法制御型',[1,2,2,3,4,5,19,20,9,9,9,10,10,11,12,13,13,14,17,17]]
+  ].map(([name,ids])=>({name,ids}));
+  function validDeck(ids,draft=false){
+    if(!Array.isArray(ids)||ids.length>20||(!draft&&ids.length!==20))return false;
+    const counts=new Map();
+    for(const id of ids){
+      const n=(counts.get(id)||0)+1;
+      if(!pool.includes(id)||n>3)return false;
+      counts.set(id,n);
+    }
+    return true;
+  }
   const W=7,H=10;
   const distance=(a,b)=>Math.max(Math.abs(a.x-b.x),Math.abs(a.y-b.y));
   const inside=(x,y)=>Number.isInteger(x)&&Number.isInteger(y)&&x>=0&&x<W&&y>=0&&y<H;
   const home=(side,y)=>side?y<3:y>=H-3;
   const steps=[[0,-1],[0,1],[-1,0],[1,0],[-1,-1],[1,-1],[-1,1],[1,1]];
   class Game {
-    constructor(open=true,level=1,seed=1){
+    constructor(open=false,level=1,seed=1,deck=presets[0].ids){
+      if(!validDeck(deck))throw new Error('デッキは20枚、同名は3枚までです');
+      this.beforeStart=true;
       this.formationOpen=open;
       this.seed=seed; this.level=level; this.t=0; this.paused=true; this.result=null;
       this.units=[]; this.serial=0; this.events=[]; this.aiAt=[5,3,1.5][level];
       this.nextPulse=RECOVERY_SECONDS;
       this.players=[0,1].map(side=>({
-        mana:open?4:3,ready:0,freeze:0,swapAt:0,hand:[],deck:[0,1,2,3,4,5,6,19,20,...spells.map(c=>c.id)],
+        mana:open?4:3,ready:0,freeze:0,swapAt:0,hand:[],deck:side?[]:deck.slice(),redraw:true,
         base:this.add(side,'base',8,3,side?0:9)
       }));
       for(const p of this.players){
+        if(p===this.players[1]){
+          this.cpuPreset=Math.floor(this.random()*presets.length);
+          p.deck=presets[this.cpuPreset].ids.slice();
+        }
         this.shuffle(p.deck);
         p.hand=p.deck.splice(0,5);
       }
+      const cpu=this.players[1];
+      const replace=cpu.hand.flatMap((id,i)=>cards[id].spell||cards[id].cost>3?[i]:[]);
+      if(replace.length)this.mulligan(1,replace);
       if(open) for(const s of [0,1]){
         const row=s?1:8;
         const ids=s?[4,2,[0,19,20][Math.floor(this.random()*3)]]:[2,0,4];
@@ -66,7 +93,26 @@ const Battle = (() => {
         [list[i],list[j]]=[list[j],list[i]];
       }
     }
+    canRedraw(s){
+      return this.beforeStart&&this.paused&&this.t===0&&this.result===null&&this.players[s].redraw;
+    }
+    mulligan(s,slots){
+      if(!this.canRedraw(s))return '引き直しは開戦前の最初の1回のみです';
+      if(!Array.isArray(slots)||!slots.length||new Set(slots).size!==slots.length||
+        slots.some(i=>!Number.isInteger(i)||i<0||i>=5))return '引き直すカードを選択';
+      const p=this.players[s];
+      // Draw the full batch before putting any discarded copy back.
+      const returned=[];
+      for(const i of [...slots].sort((a,b)=>a-b)){
+        returned.push(p.hand[i]);p.hand[i]=p.deck.shift();
+      }
+      p.deck.push(...returned);
+      this.shuffle(p.deck);
+      p.redraw=false;
+      return '';
+    }
     refill(p,i){
+      p.redraw=false;
       p.deck.push(p.hand[i]);
       p.hand[i]=p.deck.shift();
     }
@@ -413,6 +459,7 @@ const Battle = (() => {
     }
     tick(dt){
       if(this.paused||this.result!==null)return;
+      this.beforeStart=false;
       this.t+=dt;
       this.players.forEach((p,s)=>{
         const active=Math.max(0,Math.min(dt,this.t-p.freeze));
@@ -436,6 +483,6 @@ const Battle = (() => {
       if(!a||!b||this.t>=180){this.result=a===b?2:a>b?0:1;this.paused=true}
     }
   }
-  return {Game,cards,spells,W,H,home};
+  return {Game,cards,spells,W,H,home,pool,presets,validDeck};
 })();
 if(typeof module!=='undefined')module.exports=Battle;
