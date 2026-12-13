@@ -28,6 +28,13 @@ const CombatView=(()=>{
     const x2=Math.min(W,u.x+range+1)*cw-2,y2=Math.min(H,u.y+range+1)*ch-2;
     ctx.beginPath();ctx.roundRect(x1,y1,x2-x1,y2-y1,7);
     ctx.fillStyle='#ffcc4d17';ctx.fill();stroke('#553009bb',4);stroke('#ffdf71',2);
+    if(u.id===4){
+      const r=Battle.LEAF_RANGE;
+      const left=Math.max(0,u.x-r),top=Math.max(0,u.y-r);
+      ctx.beginPath();ctx.roundRect(left*cw+2,top*ch+2,(Math.min(W,u.x+r+1)-left)*cw-4,(Math.min(H,u.y+r+1)-top)*ch-4,7);
+      stroke('#155739',4);stroke('#92ffc2',2);
+      if(plan.patient)ring(plan.patient.screen.x,plan.patient.screen.y,size*.43,'#92ffc2',3);
+    }
     const route=plan.route||[],enemy=plan.attack||plan.target;
     let last=u.screen;
     if(route.length){
@@ -146,6 +153,13 @@ const CombatView=(()=>{
     const age=now-e.born,k=Math.min(1,age/650),x=X(e.x),y=Y(e.y);
     ctx.save();ctx.lineCap='round';ctx.globalAlpha=Math.min(1,(1-k)*2);
     if(e.type==='heal'){
+      if(e.from&&!reduced.matches&&age<360){
+        const sx=X(e.from.x),sy=Y(e.from.y),p=age/360;
+        const px=sx+(x-sx)*p,py=sy+(y-sy)*p;
+        ctx.beginPath();ctx.moveTo(sx,sy);ctx.lineTo(px,py);stroke('#56ff9788',3);
+        ctx.shadowBlur=10;ctx.shadowColor='#39ff82';ctx.fillStyle='#edfff1';
+        ctx.beginPath();ctx.arc(px,py,size*.085,0,TAU);ctx.fill();stroke('#43ff89',2);ctx.shadowBlur=0;
+      }
       ring(x,y,size*(reduced.matches?.34:.25+.2*k),'#167651',5);
       ring(x,y,size*(reduced.matches?.34:.25+.2*k),'#8effcf',2);
       if(!reduced.matches)for(let i=-1;i<=1;i++){

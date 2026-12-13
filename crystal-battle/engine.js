@@ -3,14 +3,14 @@ const Battle = (() => {
   // All rules share one simulation clock. Only the frame loop and UI convert seconds.
   const RATE=0.5, MATCH_SECONDS=180;
   const secondsLeft=duration=>Math.max(0,Math.ceil(duration/RATE-1e-8));
-  const MOVE_SECONDS=3, RECOVERY_SECONDS=3, LEAF_SECONDS=6;
+  const MOVE_SECONDS=3, RECOVERY_SECONDS=3, LEAF_SECONDS=6, LEAF_RANGE=2;
   // name, attack, health, speed, mana, base attack range, rules
   const cards = [
     ['爆裂スライム',3,1,3,2,1,'接敵で自爆。破壊時も周囲8マスの敵に3ダメージ'],
     ['氷狼',2,3,5,2,1,'高速で目標を追う近接型'],
     ['岩の守護者',1,12,1,4,1,'耐久12の前衛。晶石の壁にも最適'],
     ['偵察フクロウ',1,2,5,2,2,'2マス以内の敵晶石を見破る。射程2'],
-    ['若葉の精',1,2,3,1,1,secondsLeft(LEAF_SECONDS)+'秒ごとに周囲の傷ついた味方1体を2回復（本陣以外）'],
+    ['若葉の精',1,2,3,1,1,'負傷した味方を追従。'+LEAF_RANGE+'マス内で耐久割合が最低の味方1体を即座に2回復。再使用'+secondsLeft(LEAF_SECONDS)+'秒（自身・本陣以外）'],
     ['赤竜',3,8,3,5,2,'射程2の遠距離攻撃'],
     ['溶岩の巨人',3,15,2,6,1,'攻撃3・耐久15の大型前衛']
   ].map(([name,atk,hp,speed,cost,range,info],id)=>({id,name,atk,hp,speed,cost,range,info}));
@@ -142,7 +142,7 @@ const Battle = (() => {
     add(s,type,id,x,y){
       const hp=type==='base'?90:cards[id].hp;
       const u={key:++this.serial,s,type,id,x,y,hp,max:hp,known:type!=='gem',since:this.t,next:this.t+.45,
-        heal:this.t+LEAF_SECONDS,order:null,guard:false,shield:0,muted:0};
+        heal:this.t,order:null,guard:false,shield:0,muted:0};
       this.units.push(u); return u;
     }
     at(x,y){return this.units.find(u=>u.x===x&&u.y===y&&u.hp>0)}
@@ -338,6 +338,10 @@ const Battle = (() => {
       }
       return null;
     }
+    leafTargets(u,range){
+      return this.units.filter(v=>v!==u&&v.s===u.s&&v.type!=='base'&&v.hp>0&&v.hp<v.max&&distance(u,v)<=range)
+        .sort((a,b)=>a.hp*b.max-b.hp*a.max||distance(u,a)-distance(u,b)||a.key-b.key);
+    }
     support(u){
       if(u.muted>this.t)return;
       if(u.id===3)for(const v of this.units){
@@ -346,9 +350,13 @@ const Battle = (() => {
         }
       }
       if(u.id===4&&this.t+1e-8>=u.heal){
+        const [a]=this.leafTargets(u,LEAF_RANGE);
+        if(!a)return;
+        const n=Math.min(2,a.max-a.hp);
+        a.hp+=n;
         u.heal=this.t+LEAF_SECONDS;
-        const a=this.units.find(v=>v!==u&&v.s===u.s&&v.type!=='base'&&v.hp>0&&v.hp<v.max&&distance(u,v)<=1);
-        if(a){this.reveal(u);const n=Math.min(2,a.max-a.hp);a.hp+=n;this.emit('heal',a,'＋'+n,u)}
+        this.reveal(u);
+        this.emit('heal',a,'＋'+n,u);
       }
     }
     // Shared by the simulation and the tactical overlay. Never mutate orders here.
@@ -356,6 +364,17 @@ const Battle = (() => {
       if(!u||u.hp<=0||u.type!=='unit')return {};
       const c=cards[u.id],foes=this.units.filter(v=>v.s!==u.s&&v.hp>0);
       const move=u.order&&!u.order.target?u.order:null;
+      if(u.id===4&&!move&&!(u.order?.target?.hp>0)){
+        // Hold position while tending a patient, even between casts.
+        const allies=this.leafTargets(u,u.guard?LEAF_RANGE:Infinity);
+        const near=allies.find(v=>distance(u,v)<=LEAF_RANGE);
+        if(near)return {patient:near};
+        if(u.heal===this.t+LEAF_SECONDS)return {};
+        for(const patient of allies){
+          const route=this.path(u,patient,LEAF_RANGE);
+          if(route)return {patient,route};
+        }
+      }
       const score=v=>distance(u,v)+(v.type==='unit'?0:.35)+(this.visible(v,u.s)===0&&c.range===1?1:0);
       foes.sort((a,b)=>score(a)-score(b)||a.key-b.key);
       const close=foes.find(v=>distance(u,v)<=c.range);
@@ -491,6 +510,6 @@ const Battle = (() => {
       if(!a||!b||this.t>=MATCH_SECONDS){this.result=a===b?2:a>b?0:1;this.paused=true}
     }
   }
-  return {Game,cards,spells,W,H,home,pool,presets,validDeck,MATCH_SECONDS,secondsLeft};
+  return {Game,cards,spells,W,H,home,pool,presets,validDeck,MATCH_SECONDS,secondsLeft,LEAF_RANGE};
 })();
 if(typeof module!=='undefined')module.exports=Battle;

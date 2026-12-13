@@ -248,13 +248,47 @@ test('base heals diagonally at one tile on both sides, never revives the fallen'
   assert.deepEqual([u.hp,v.hp,dead.hp],[2,1,0]);
  }
 });
-test('leaf ability remains separate from common recovery',()=>{
+test('leaf heals on the first active frame and stacks independently with common recovery',()=>{
  const g=new Game(false),u=g.add(0,'unit',2,2,7),leaf=g.add(0,'gem',4,3,7);
- u.hp=3;u.next=100;g.paused=false;g.aiAt=100;g.tick(3);
- assert.equal(u.hp,4);assert.equal(leaf.known,false);
- for(let i=0;i<59;i++)g.tick(.05);
- assert.equal(u.hp,4);assert.equal(leaf.known,false);
- g.tick(.05);assert.equal(u.hp,7);assert.equal(leaf.known,true);
+ u.hp=3;u.next=100;g.aiAt=100;runSeconds(g,1);
+ assert.equal(u.hp,3);assert.equal(leaf.known,false);
+ g.paused=false;runSeconds(g,.05);
+ assert.equal(u.hp,5);assert.equal(leaf.known,true);
+ runSeconds(g,11.95);assert.equal(u.hp,7);
+ runSeconds(g,.05);assert.equal(u.hp,9);
+ assert.equal(g.events.filter(e=>e.type==='heal'&&e.from?.key===leaf.key).length,2);
+});
+test('idle leaf saves its cast, prioritizes lowest ratio in two tiles and respects cooldown on both sides',()=>{
+ for(const side of [0,1]){
+  const g=new Game(false),leaf=g.add(side,'unit',4,2,4),a=g.add(side,'unit',1,2,5),b=g.add(side,'gem',2,4,6);
+  const enemy=g.add(1-side,'unit',2,3,4),far=g.add(side,'unit',2,5,4);
+  leaf.hp=1;enemy.hp=1;g.players[side].base.hp=1;g.t=8;g.support(leaf);
+  assert.equal(leaf.heal,0);
+  far.hp=1;a.hp=2;b.hp=4;g.act(leaf);
+  assert.deepEqual([leaf.hp,a.hp,b.hp,far.hp,enemy.hp],[1,2,6,1,1]);
+  assert.equal(g.plan(leaf).patient,b);
+  g.t=13.99;g.act(leaf);assert.equal(b.hp,6);
+  b.hp=b.max;g.t=14;g.act(leaf);assert.equal(a.hp,3);
+  assert.equal(g.events.filter(e=>e.type==='heal').at(-1).value,'＋1');
+ }
+});
+test('leaf follows into range, holds, respects guard and orders, and resumes combat',()=>{
+ const g=new Game(false),l=g.add(0,'unit',4,0,5),a=g.add(0,'unit',2,5,5),e=g.add(1,'unit',1,0,4);
+ a.hp=4;g.t=1;l.guard=true;assert.equal(g.plan(l).attack,e);
+ l.guard=false;assert.equal(g.plan(l).patient,a);
+ g.command(l,0,4);assert.equal(g.plan(l).attack,e);
+ g.command(l,0,6);assert.equal(g.plan(l).route.at(-1).y,6);
+ g.command(l,0,5);
+ for(let i=0;i<3;i++){g.act(l);g.t++}
+ assert.equal(l.x,3);g.act(l);assert.equal(a.hp,6);
+ assert.equal(g.plan(l).route,undefined);assert.equal(e.hp,3);
+ a.hp=a.max;g.t++;assert.ok(g.plan(l).target);
+});
+test('a muted leaf crystal waits for silence to end and never follows',()=>{
+ const g=new Game(false),l=g.add(1,'gem',4,1,4),a=g.add(1,'unit',2,4,4);
+ a.hp=5;g.t=1;g.act(l);assert.equal(l.x,1);assert.equal(a.hp,5);
+ l.muted=6;a.x=3;g.act(l);assert.equal(l.known,false);assert.equal(a.hp,5);
+ g.t=6;g.act(l);assert.equal(a.hp,7);assert.equal(l.known,true);
 });
 test('guard holds the destination, attacks in range, and releases on attack command',()=>{
  const g=new Game(false),u=g.add(0,'unit',1,1,8),v=g.add(1,'unit',2,5,7);
