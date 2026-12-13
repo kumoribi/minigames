@@ -82,6 +82,20 @@ test('CPU targets visible units, never sees the identity of a hidden enemy cryst
  prepare(g,17,1);g.add(1,'unit',2,1,7);g.players[1].mana=5;
  assert.ok(g.tryMagic());assert.ok(g.at(1,8).muted>0);assert.equal(g.visible(g.at(1,8),1),null);
 });
+test('normal steps respect speed and pause, attack cadence stays at 1.2 seconds',()=>{
+ for(const [id,frames] of [[1,12],[4,20],[6,30],[2,60]]){
+  const g=new Game(false),u=g.add(0,'unit',id,1,8);
+  g.aiAt=999;g.paused=false;g.command(u,1,5);
+  while(u.y===8&&g.t<1)g.tick(.05);
+  assert.equal(u.y,7);
+  g.paused=true;g.tick(5);g.paused=false;
+  for(let i=1;i<frames;i++)g.tick(.05);
+  assert.equal(u.y,7);g.tick(.05);assert.equal(u.y,6);
+  const target=g.add(1,'unit',2,2,6);
+  g.command(u,2,6);g.t=u.next;g.act(u);
+  assert.equal(u.next,g.t+1.2);
+ }
+});
 test('recovery pulse is shared, paused with the match, and never reveals a gem',()=>{
  const g=new Game(false),a=g.add(0,'gem',2,1,7),b=g.add(0,'gem',2,3,7);
  const edge=g.add(0,'unit',2,5,5),overlap=g.add(0,'unit',2,2,8);
@@ -90,13 +104,13 @@ test('recovery pulse is shared, paused with the match, and never reveals a gem',
  const base=g.players[0].base;
  g.tick(2);assert.equal(edge.hp,10);
  g.paused=false;g.aiAt=100;
- for(let i=0;i<39;i++)g.tick(.05);
+ for(let i=0;i<59;i++)g.tick(.05);
  assert.equal(edge.hp,10);g.tick(.05);
  assert.deepEqual([edge.hp,overlap.hp,outside.hp,enemy.hp],[11,11,10,10]);
  assert.deepEqual([base.hp,a.hp,b.hp,a.known,b.known],[88,10,10,false,false]);
- g.hurt(b,10);g.hurt(a,10);g.tick(2);
+ g.hurt(b,10);g.hurt(a,10);g.tick(3);
  assert.equal(edge.hp,11);assert.equal(overlap.hp,12);
- g.tick(2);assert.equal(overlap.hp,12);
+ g.tick(3);assert.equal(overlap.hp,12);
 });
 test('base heals diagonally at one tile on both sides, never revives the fallen',()=>{
  for(const s of [0,1]){
@@ -108,9 +122,11 @@ test('base heals diagonally at one tile on both sides, never revives the fallen'
 });
 test('leaf ability remains separate from common recovery',()=>{
  const g=new Game(false),u=g.add(0,'unit',2,2,7),leaf=g.add(0,'gem',4,3,7);
- u.hp=3;u.next=100;g.paused=false;g.aiAt=100;g.tick(2);
+ u.hp=3;u.next=100;g.paused=false;g.aiAt=100;g.tick(3);
  assert.equal(u.hp,4);assert.equal(leaf.known,false);
- g.tick(2);assert.equal(u.hp,7);assert.equal(leaf.known,true);
+ for(let i=0;i<59;i++)g.tick(.05);
+ assert.equal(u.hp,4);assert.equal(leaf.known,false);
+ g.tick(.05);assert.equal(u.hp,7);assert.equal(leaf.known,true);
 });
 test('guard holds the destination, attacks in range, and releases on attack command',()=>{
  const g=new Game(false),u=g.add(0,'unit',1,1,8),v=g.add(1,'unit',2,5,7);
@@ -155,7 +171,7 @@ test('chained explosions resolve once and never hurt allies',()=>{
 });
 test('healing gem reveals only when it heals',()=>{
  const g=new Game(false),a=g.add(0,'gem',4,2,3),b=g.add(0,'unit',2,1,3);
- g.t=4;g.act(a);assert.equal(a.known,false);g.hurt(b,4);g.t=8;g.act(a);
+ g.t=6;g.act(a);assert.equal(a.known,false);g.hurt(b,4);g.t=12;g.act(a);
  assert.equal(b.hp,10);assert.equal(a.known,true);
 });
 test('orders respect obstacles and repeated commands cannot bypass cooldown',()=>{

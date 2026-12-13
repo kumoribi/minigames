@@ -1,12 +1,13 @@
 'use strict';
 const Battle = (() => {
+  const MOVE_SECONDS=3, RECOVERY_SECONDS=3, LEAF_SECONDS=6;
   // name, attack, health, speed, mana, base attack range, rules
   const cards = [
     ['爆裂スライム',5,1,3,2,1,'接敵で自爆。破壊時も周囲8マスの敵に5ダメージ'],
     ['氷狼',3,3,5,2,1,'高速で目標を追う近接型'],
     ['岩の守護者',2,12,1,4,1,'耐久12の前衛。晶石の壁にも最適'],
     ['偵察フクロウ',1,2,5,2,2,'2マス以内の敵晶石を見破る。射程2'],
-    ['若葉の精',1,2,3,1,1,'4秒ごとに周囲の傷ついた味方1体を2回復（本陣以外）'],
+    ['若葉の精',1,2,3,1,1,LEAF_SECONDS+'秒ごとに周囲の傷ついた味方1体を2回復（本陣以外）'],
     ['赤竜',4,8,3,5,2,'射程2の遠距離攻撃'],
     ['溶岩の巨人',5,15,2,6,1,'攻撃5・耐久15の大型前衛']
   ].map(([name,atk,hp,speed,cost,range,info],id)=>({id,name,atk,hp,speed,cost,range,info}));
@@ -33,7 +34,7 @@ const Battle = (() => {
     constructor(open=true,level=1,seed=1){
       this.seed=seed; this.level=level; this.t=0; this.paused=true; this.result=null;
       this.units=[]; this.serial=0; this.events=[]; this.aiAt=[5,3,1.5][level];
-      this.nextPulse=2;
+      this.nextPulse=RECOVERY_SECONDS;
       this.players=[0,1].map(side=>({
         mana:open?4:3,ready:0,freeze:0,hand:[0,1,2,9,11],deck:[3,4,5,6],
         magic:[10,12,13,14,15,16,17,18],
@@ -58,7 +59,7 @@ const Battle = (() => {
     add(s,type,id,x,y){
       const hp=type==='base'?90:cards[id].hp;
       const u={key:++this.serial,s,type,id,x,y,hp,max:hp,known:type!=='gem',next:this.t+.45,
-        heal:this.t+4,order:null,guard:false,shield:0,muted:0};
+        heal:this.t+LEAF_SECONDS,order:null,guard:false,shield:0,muted:0};
       this.units.push(u); return u;
     }
     at(x,y){return this.units.find(u=>u.x===x&&u.y===y&&u.hp>0)}
@@ -228,8 +229,8 @@ const Battle = (() => {
           this.reveal(v);this.reveal(u);
         }
       }
-      if(u.id===4&&this.t>=u.heal){
-        u.heal=this.t+4;
+      if(u.id===4&&this.t+1e-8>=u.heal){
+        u.heal=this.t+LEAF_SECONDS;
         const a=this.units.find(v=>v!==u&&v.s===u.s&&v.type!=='base'&&v.hp>0&&v.hp<v.max&&distance(u,v)<=1);
         if(a){this.reveal(u);const n=Math.min(2,a.max-a.hp);a.hp+=n;this.emit('heal',a,'＋'+n,u)}
       }
@@ -254,8 +255,8 @@ const Battle = (() => {
       if(!move&&distance(u,goal)<=c.range){attack(goal);return}
       const next=this.path(u,goal,move?0:c.range);
       if(next){
-        u.prev={x:u.x,y:u.y,t:this.t};Object.assign(u,next);
-        u.next=this.t+2.1/c.speed;
+        u.prev={x:u.x,y:u.y,t:this.t,walking:true};Object.assign(u,next);
+        u.next=this.t+MOVE_SECONDS/c.speed-1e-8;
         if(move&&!distance(u,goal))u.order=null;
       }else{
         const obstacle=foes.find(v=>distance(u,v)<=c.range);
@@ -328,7 +329,7 @@ const Battle = (() => {
       if(this.result!==null)return;
       for(const u of this.units)if(u.hp>0&&u.type!=='base')this.act(u);
       if(this.t+1e-8>=this.nextPulse){
-        this.nextPulse+=2;
+        this.nextPulse+=RECOVERY_SECONDS;
         this.recover();
       }
       this.units=this.units.filter(u=>u.hp>0);

@@ -120,7 +120,10 @@ function draw(){
   for(const u of game.units){
     let x=X(u.x),y=Y(u.y);
     if(u.prev&&!reduced.matches){
-      const f=Math.max(0,1-(game.t-u.prev.t)/.14);
+      // Normal steps accelerate and settle. Spell displacement stays snappy.
+      const duration=u.prev.walking ? .35+.1*(5-cards[u.id].speed) : .14;
+      const remaining=Math.max(0,1-(game.t-u.prev.t)/duration);
+      const f=u.prev.walking ? remaining*remaining*(3-2*remaining) : remaining;
       x+=(u.prev.x-u.x)*cw*f;y+=(u.prev.y-u.y)*ch*f;
     }
     u.screen={x,y};
@@ -173,7 +176,14 @@ function cell(e){
 }
 function hit(e){
   const r=board.getBoundingClientRect();
-  return game.units.findLast(u=>u.screen&&Math.abs(e.clientX-r.left-u.screen.x)<cw/2&&Math.abs(e.clientY-r.top-u.screen.y)<ch/2);
+  let closest=null,best=Infinity;
+  for(const u of game.units){
+    if(!u.screen)continue;
+    const dx=Math.abs(e.clientX-r.left-u.screen.x)/cw,dy=Math.abs(e.clientY-r.top-u.screen.y)/ch;
+    const d=dx*dx+dy*dy;
+    if(dx<.5&&dy<.5&&d<=best){closest=u;best=d}
+  }
+  return closest;
 }
 function choose(i){
   aim=source=null;pick=i;selected=null;until=0;dirty=true;
@@ -257,7 +267,8 @@ function panel(help=false){
     '<b>① 召喚か晶石化を選ぶ</b><p>手札を自陣の下3列にドラッグ、またはカードと空きマスを順にタップ。同じカードを再タップで解除。使用後は順に補充されます。</p>'+
     '<b>② 晶石で上限を増やす</b><p>マナは2秒で1回復。晶石化は無料で8秒に1回。上限は3から最大10。破壊されると上限が1下がり、超過分も失います。</p>'+
     '<b>③ 味方を動かす</b><p>味方を選び、空きマスで移動、敵で追跡攻撃。ドラッグも可能。普段は近くの敵へ自動進軍。位置を指定した移動の後も自動戦闘に戻ります。召喚は同時に9体まで。</p>'+
-    '<b>④ 緑の範囲で回復・防衛</b><p>味方を選ぶと回復範囲が緑に光ります。晶石から2マス、本陣から1マス以内（斜め含む）の味方モンスター全員が2秒ごとに耐久＋1。重なっても1回です。若葉の精の固有回復は別に発動します。</p>'+
+    '<p>1マスの移動間隔は3秒÷速度です。氷狼は0.6秒、岩の守護者は3秒です。</p>'+
+    '<b>④ 緑の範囲で回復・防衛</b><p>味方を選ぶと回復範囲が緑に光ります。晶石から2マス、本陣から1マス以内（斜め含む）の味方モンスター全員が3秒ごとに耐久＋1。重なっても1回です。若葉の精は別に6秒ごとに周囲の味方1体を2回復します。</p>'+
     '<p>味方を選んで「防衛」を押すと追跡をやめ、射程内の敵を迎撃します。「守」の味方に移動先を指示すると到着後に防衛します。「解除」か敵への攻撃指示で防衛を終了します。</p>'+
     '<b>⑤ 正体を見破る</b><p>晶石は動けず通常攻撃もしません。元の耐久と特性は維持。偵察か固有特性の発動で正体が判明します。共通の範囲回復では正体は分かりません。</p>'+
     '<b>⑥ 魔法を使う</b><p>左3枚はモンスター、右2枚は魔法。使った枠に同じ種類のカードを補充します。魔法は晶石化できません。単体魔法はカードと紫の対象を順にタップ、またはドラッグで即発動。範囲魔法は着弾点を選び、橙色の範囲を見て「発動」。移設は晶石、移設先の順に指定します。前借りは「発動」で確定します。</p>'+
