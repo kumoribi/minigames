@@ -1,0 +1,233 @@
+'use strict';
+const {Game,cards,W,H,home}=Battle;
+const $=s=>document.querySelector(s),board=$('#board'),ctx=board.getContext('2d');
+const art=new Image();
+const rects=[[49,14,320,366],[390,43,425,326],[830,38,410,357],[21,423,377,342],
+  [416,409,349,358],[765,419,489,351],[4,801,459,404],[476,808,225,382],[735,805,518,397]];
+const palette=['#ff8221','#37b4ff','#9eda40','#4d8cf4','#c9ed57','#e74d24','#ff6811'];
+let game,opening=true,level=1,pick=-1,mode=false,selected=null,drag=null,fx=[],message='',until=0;
+let dirty=true,w,h,cw,ch,size,last=0,acc=0,now=0,handKey='',stamp='',resume=false;
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+const X=x=>(x+.5)*cw,Y=y=>(y+.5)*ch;
+function sprite(c,i,x,y,width,height,flip=false,red=false){
+  if(!art.naturalWidth)return;
+  const r=rects[i],k=Math.min(width/r[2],height/r[3]);
+  c.save();c.imageSmoothingQuality="high";c.translate(x,y);if(flip)c.scale(-1,1);
+  if(red)c.filter='hue-rotate(150deg) saturate(1.6)';
+  const dx=r[2]*k*(i===7?1.35:1);
+  c.drawImage(art,...r,-dx/2,-r[3]*k/2,dx,r[3]*k);c.restore();
+}
+function resize(){
+  const d=Math.max(2,Math.min(devicePixelRatio,2.5));w=board.clientWidth;h=board.clientHeight;
+  board.width=Math.round(w*d);board.height=Math.round(h*d);ctx.setTransform(d,0,0,d,0,0);
+  cw=w/W;ch=h/H;size=Math.min(cw,ch);stamp='';dirty=true;
+}
+function note(t){message=t;until=performance.now()+2100}
+function start(){
+  game=new Game(opening,level,Date.now());pick=-1;selected=drag=null;mode=false;fx=[];until=0;acc=0;
+  resume=false;stamp='';handKey='';dirty=true;sync();
+}
+function sync(){
+  const p=game.players[0],m=Math.floor(p.mana),cap=game.cap(0);
+  const key=p.hand.join(',')+'|'+m+'|'+pick+mode;
+  if(key!==handKey){
+    handKey=key;
+    $('#hand').replaceChildren(...p.hand.map((id,i)=>{
+      const c=cards[id],b=document.createElement('button');
+      b.className='card'+(pick===i?' picked':'')+(c.cost>m&&!mode?' low':'');
+      b.dataset.i=i;b.style.setProperty('--tint',palette[id]);
+      b.setAttribute('aria-label',c.name+' コスト'+c.cost+' 攻撃'+c.atk+' 耐久'+c.hp+' 速度'+c.speed);
+      b.innerHTML='<canvas width="200" height="200"></canvas><b>'+c.cost+'</b><span>'+c.name+'</span><small><em>⚔'+c.atk+'</em><em>♥'+c.hp+'</em><em>»'+c.speed+'</em></small>';
+      sprite(b.firstChild.getContext('2d'),id,104,107,192,181);
+      b.onclick=e=>{if(e.detail===0)choose(i)};
+      return b;
+    }));
+  }
+  const t=Math.ceil(Math.max(0,180-game.t)),wait=Math.max(0,Math.ceil(p.ready-game.t));
+  if(selected?.hp<=0)selected=null;
+  const info=pick>=0?cards[p.hand[pick]]:null;
+  const tip=now<until?message:info?(mode?'晶石化 · 耐久'+info.hp+' / ':'')+info.info:
+    selected?'空きマスへ移動、敵をタップで攻撃':game.t===0?'カードを選び、下3列に配置して開始':game.paused?'停止中 · 配置や指示ができます':'敵の赤い本陣を破壊しよう';
+  const code=[t,wait,cap,Math.floor(p.mana*20),game.paused,game.players[0].base.hp,game.players[1].base.hp,tip,mode].join('|');
+  if(code===stamp)return;
+  stamp=code;
+  $('#enemy').textContent=game.players[1].base.hp;$('#mine').textContent=p.base.hp;
+  $('time').textContent='0'+Math.floor(t/60)+':'+String(t%60).padStart(2,'0');
+  $('#count').textContent=m+'/'+cap;
+  $('#meter').innerHTML=Array.from({length:cap},(_,i)=>'<i class="'+(i<m?'on':i===m?'part':'')+'"></i>').join('');
+  $('#meter').style.setProperty('--p',((p.mana-m)*100)+'%');
+  $('#run').textContent=game.paused?(game.t?'▶ 再開':'▶ 開始'):'Ⅱ 停止';
+  $('#summon').className=mode?'':'active';$('#gem').className=mode?'active':'';
+  $('#gem').textContent='晶石化'+(wait?' '+wait+'s':'');
+  $('#hint').textContent=tip;
+}
+function label(text,x,y,color,font=13){
+  ctx.font='bold '+font+'px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.lineWidth=3;ctx.strokeStyle='#071327';ctx.strokeText(text,x,y);ctx.fillStyle=color;ctx.fillText(text,x,y);
+}
+function line(a,b,color){
+  ctx.beginPath();ctx.moveTo(X(a.x),Y(a.y));ctx.lineTo(X(b.x),Y(b.y));ctx.strokeStyle=color;ctx.lineWidth=3;ctx.stroke();
+}
+function draw(){
+  ctx.clearRect(0,0,w,h);
+  if(pick!==-1||selected){
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+      if(pick!==-1&&(!home(0,y)||game.at(x,y)))continue;
+      ctx.fillStyle=pick<0?'#13284712':mode?'#bd84ff64':'#00c7ff54';
+      ctx.fillRect(x*cw+1,y*ch+1,cw-2,ch-2);
+      ctx.strokeStyle=pick<0?'#ffffff55':'#c9ffff';ctx.lineWidth=1;ctx.strokeRect(x*cw+1,y*ch+1,cw-2,ch-2);
+    }
+  }
+  if(selected?.order){
+    const dest=selected.order.target||selected.order;
+    ctx.setLineDash([6,4]);line(selected,dest,'#0dfaff');ctx.setLineDash([]);
+    ctx.strokeStyle='#fff';ctx.strokeRect(dest.x*cw+2,dest.y*ch+2,cw-4,ch-4);
+  }
+  for(const u of game.units){
+    let x=X(u.x),y=Y(u.y);
+    if(u.prev&&!reduced.matches){
+      const f=Math.max(0,1-(game.t-u.prev.t)/.14);
+      x+=(u.prev.x-u.x)*cw*f;y+=(u.prev.y-u.y)*ch*f;
+    }
+    u.screen={x,y};
+    const gem=u.type==='gem',base=u.type==='base',id=game.visible(u,0);
+    ctx.beginPath();ctx.ellipse(x,y+size*.32,size*.42,size*.13,0,0,2*Math.PI);
+    ctx.fillStyle='#30261463';ctx.fill();
+    if(selected===u){ctx.strokeStyle='#16fdff';ctx.lineWidth=4;ctx.stroke()}
+    sprite(ctx,base?8:gem?7:id,x,y+size*.08,base?cw*1.27:cw*.98,ch*.84,!!u.s&&!gem&&!base,!!u.s&&(gem||base));
+    if(gem){
+      ctx.beginPath();ctx.arc(x,y+size*.12,size*.216,0,Math.PI*2);
+      ctx.fillStyle=u.s?'#730c2777':'#06295b55';ctx.fill();
+      if(id===null)label('?',x,y+size*.09,'white',size*.43);
+      else{
+        sprite(ctx,id,x,y+size*.13,size*.56,size*.52);
+        if(u.s)label('◉',x+size*.3,y,'#fff295',14);
+      }
+    }
+    const len=size*.76,yy=y-ch*.44;
+    ctx.fillStyle='#10142b';ctx.fillRect(x-len/2-1,yy-1,len+2,7);
+    ctx.fillStyle=u.s?'#ff3449':'#009dff';ctx.fillRect(x-len/2,yy,len*u.hp/u.max,5);
+    ctx.fillStyle='#ffffff70';ctx.fillRect(x-len/2,yy,len*u.hp/u.max,1.5);
+    if(!base)label(u.hp,x+len*.39,yy+4,'white',Math.max(11,size*.23));
+  }
+  fx=fx.filter(e=>now-e.born<850);
+  for(const e of fx){
+    const k=(now-e.born)/850,x=X(e.x),y=Y(e.y);
+    ctx.globalAlpha=Math.min(1,(1-k)*2);
+    if(e.from&&k<.32)line(e.from,e,e.type==='heal'?'#55ffad':'#ffda58');
+    if(e.type==='blast'||e.type==='spawn'||e.type==='reveal'){
+      ctx.beginPath();ctx.arc(x,y,size*(reduced.matches?.46:.22+k*(e.type==='blast'?1.35:.6)),0,Math.PI*2);
+      ctx.strokeStyle=e.type==='blast'?'#ff8528':'#fef491';ctx.lineWidth=3;ctx.stroke();
+    }
+    if(e.value)label(e.value,Math.max(32,Math.min(w-32,x)),Math.max(10,y+(e.type==='break'?14:-4)-(reduced.matches?0:k*23)),e.type==='heal'?'#73ffc4':'#fff1a3',13);
+    ctx.globalAlpha=1;
+  }
+  if(drag?.moved){
+    const {x,y}=cell(drag);
+    ctx.strokeStyle='#fff';ctx.lineWidth=3;ctx.strokeRect(x*cw+2,y*ch+2,cw-4,ch-4);
+  }
+}
+function cell(e){
+  const r=board.getBoundingClientRect();
+  return {x:Math.floor((e.clientX-r.left)/cw),y:Math.floor((e.clientY-r.top)/ch)};
+}
+function hit(e){
+  const r=board.getBoundingClientRect();
+  return game.units.findLast(u=>u.screen&&Math.abs(e.clientX-r.left-u.screen.x)<cw/2&&Math.abs(e.clientY-r.top-u.screen.y)<ch/2);
+}
+function choose(i){pick=i;selected=null;until=0;sync()}
+function tap(e){
+  let {x,y}=cell(e);
+  if(x<0||y<0||x>=W||y>=H)return;
+  const u=hit(e)||game.at(x,y);until=0;
+  if(pick>=0){
+    const err=u?'空いているマスを選択':game.place(0,pick,mode,x,y);
+    if(err)note(err);else{pick=-1;mode=false}
+  }else if(u?.s===0&&u.type==='unit'){
+    selected=selected===u?null:u;
+    if(selected)note(cards[u.id].name+' · 移動先か攻撃する敵を指定');
+  }else if(selected&&(!u||u.s)){
+    const err=game.command(selected,u?.x??x,u?.y??y);
+    note(err||(u?'攻撃指示 · 対象を追跡':'移動指示 · 到着後は自動戦闘'));
+  }else if(u){
+    const id=game.visible(u,0);
+    note((id===null?'未偵察の晶石':id===8?'本陣':cards[id].name)+' · 残り耐久 '+u.hp);
+  }
+  sync();
+}
+document.addEventListener('pointerdown',e=>{
+  if(!e.isPrimary||e.button!==0||$('#panel').open)return;
+  const b=e.target.closest('.card');
+  if(!b&&e.target!==board)return;
+  const unit=hit(e);
+  drag={id:e.pointerId,sx:e.clientX,sy:e.clientY,card:!!b,unit,old:pick};
+  if(b){drag.i=+b.dataset.i;choose(drag.i)}
+});
+document.addEventListener('pointermove',e=>{
+  if(!drag||drag.id!==e.pointerId)return;
+  if(Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy)>9){
+    drag.moved=true;drag.clientX=e.clientX;drag.clientY=e.clientY;
+    if(!drag.card&&pick<0&&drag.unit?.type==='unit'&&!drag.unit.s)selected=drag.unit;
+  }
+});
+document.addEventListener('pointerup',e=>{
+  if(!drag||drag.id!==e.pointerId)return;
+  const d=drag;drag=null;
+  if(!d.card&&!d.moved&&d.unit&&d.unit.hp>0&&d.unit.s===0&&d.unit.type==="unit"&&pick<0){selected=selected===d.unit?null:d.unit;until=0;return}
+  if(d.card&&!d.moved){if(d.old===d.i)choose(-1);return}
+  tap(e);
+});
+document.addEventListener('pointercancel',()=>drag=null);
+$('#summon').onclick=()=>{mode=false;selected=null;until=0;if(pick<0)note('カードを選んで自陣に召喚')};
+$('#gem').onclick=()=>{mode=true;selected=null;until=0;if(pick<0)note('カードを選んで自陣に晶石を配置')};
+$('#run').onclick=()=>{if(game.result===null){game.paused=!game.paused;until=0;acc=0}};
+function panel(help=false){
+  const end=game.result!==null;
+  resume=!game.paused;game.paused=true;drag=null;
+  $('#content').innerHTML=help?
+    '<h2>浮島の晶石バトル</h2><p>左上のメニューで難易度と初期配置を選べます。3分以内に赤い本陣を破壊。時間切れは本陣の残り耐久で判定します。同点は引き分けです。</p>'+
+    '<b>① 召喚か晶石化を選ぶ</b><p>手札を自陣の下3列にドラッグ、またはカードと空きマスを順にタップ。同じカードを再タップで解除。使用後は順に補充されます。</p>'+
+    '<b>② 晶石で上限を増やす</b><p>マナは2秒で1回復。晶石化は無料で8秒に1回。上限は3から最大10。破壊されると上限が1下がり、超過分も失います。</p>'+
+    '<b>③ 味方を動かす</b><p>味方を選び、空きマスで移動、敵で追跡攻撃。ドラッグも可能。普段は近くの敵へ自動進軍。位置を指定した移動の後も自動戦闘に戻ります。召喚は同時に9体まで。</p>'+
+    '<b>④ 正体を見破る</b><p>晶石は動けず通常攻撃もしません。元の耐久と特性は維持。偵察か特性発動で正体が判明します。敵の「？」には自爆が潜んでいるかも。</p>'+
+    '<b>左上はコスト、下は ⚔攻撃 ♥耐久 »速度</b>'+cards.map(c=>'<p>'+c.name+'　'+c.info+'</p>').join('')+
+    '<p>停止中も配置・指示ができます。別タブに移ると停止します。保存機能はなく、再読み込みで初期状態に戻ります。</p>':
+    '<h2>'+ (end?['勝利！','敗北','引き分け'][game.result]:'浮島の晶石バトル')+'</h2>'+
+    (end?'<p>本陣の耐久　自軍 '+game.players[0].base.hp+' ／ 敵軍 '+game.players[1].base.hp+'</p>':'')+
+    '<label>開始時の盤面<select id="opening"><option>前線から（晶石3個・2体）</option><option>本陣のみ（マナ3）</option></select></label><br>'+
+    '<label>CPUの強さ<select id="level"><option>やさしい</option><option>ふつう</option><option>むずかしい</option></select></label>'+
+    '<button id="new">新しい対戦を準備</button><a id="home" href="../index.html">ミニゲーム集へ</a>';
+  if(!help){
+    $('#opening').selectedIndex=+!opening;$('#level').selectedIndex=level;
+    $('#new').onclick=()=>{opening=!$('#opening').selectedIndex;level=$('#level').selectedIndex;start();$('#panel').close()};
+    if(art.src.startsWith('data:'))$('#home').remove();
+  }
+  $('#close').textContent=end?'盤面を見る':'閉じる';
+  $('#panel').showModal();$('#panel').scrollTop=0;
+}
+$('#close').onclick=()=>$('#panel').close();
+$('#panel').onclose=()=>{if(resume&&!document.hidden)game.paused=false;resume=false};
+$('#menu').onclick=()=>panel();$('#help').onclick=()=>panel(true);
+document.addEventListener('visibilitychange',()=>{if(document.hidden){game.paused=true;resume=false;drag=null}});
+let previousPaint=0;
+function frame(ts){
+  if(ts-previousPaint<30){requestAnimationFrame(frame);return}
+  previousPaint=ts;
+  now=ts;
+  if(!game.paused){
+    acc+=Math.min(.12,(ts-last)/1000);
+    while(acc>=.05){game.tick(.05);acc-=.05}
+    if(game.result!==null)panel();
+  }
+  last=ts;
+  for(const e of game.events.splice(0))fx.push({...e,born:now});
+  fx=fx.slice(-18);sync();
+  const view=[game.serial,game.t,selected?.key,pick,mode,selected?.order?.target?.key,selected?.order?.x,selected?.order?.y].join('/');
+  if(dirty||drag||fx.length||view!==frame.view||frame.wasMoving){
+    draw();frame.view=view;dirty=false;frame.wasMoving=!!drag||fx.length>0;
+  }
+  requestAnimationFrame(frame);
+}
+art.onload=()=>{handKey='';dirty=true;sync()};
+art.src='atlas.webp';
+start();new ResizeObserver(resize).observe(board);resize();requestAnimationFrame(frame);

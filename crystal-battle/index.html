@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>浮島の晶石バトル</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<header><button id="menu" aria-label="メニュー">☰</button><strong class="red">♦ <span id="enemy"></span></strong><time></time><strong class="blue">♦ <span id="mine"></span></strong><button id="help" aria-label="遊び方">？</button></header>
+<section id="field"><canvas id="board" aria-label="戦場 上が敵陣、下が自陣"></canvas></section>
+<footer>
+<div class="bar"><div id="meter"></div><b id="count"></b><button id="run">▶ 開始</button></div>
+<div class="actions"><button id="summon">召喚</button><button id="gem">晶石化</button><div id="hint" aria-live="polite"></div></div>
+<div id="hand"></div>
+</footer>
+</main>
+<dialog id="panel"><div id="content"></div><button id="close">閉じる</button></dialog>
+<script src="engine.js"></script><script src="game.js"></script>
+</body></html>
