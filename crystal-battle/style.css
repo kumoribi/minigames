@@ -26,9 +26,10 @@ footer{border-top:2px solid #e3bc77;background:linear-gradient(#0c213e,#060f22);
 #swap{color:#e8caff;border-color:#b598ee}
 #swap:disabled{color:#bfb3cf;border-color:#65627b}
 .actions:has(#swap:not([hidden])) button{padding:0 4px;font-size:12px}
-#next{display:grid;grid-template-columns:3fr 2fr;text-align:center;font-size:clamp(11px,2.9vw,13px);line-height:1.7;margin-top:3px;gap:4px}
-#next span{color:#ffe3a8;background:#352c23;border-radius:5px;white-space:nowrap}
-#next #nextSpell{background:#292044;color:#e1c8ff}
+#next{display:flex;align-items:center;justify-content:center;gap:9px;font-size:clamp(11px,2.9vw,13px);line-height:1.8;margin-top:3px;border-radius:5px;background:#352c23;color:#ffe3a8;white-space:nowrap}
+#next.magic{background:#292044;color:#e1c8ff}
+#nextKind{border-inline:1px solid #ffffff40;padding:0 8px}
+#nextCard{color:white}
 footer.forming #hand{opacity:.52}
 #guard[aria-pressed=true]{background:#11624d;color:white}
 .actions:has(#guard:not([hidden])) button{padding:0 5px}

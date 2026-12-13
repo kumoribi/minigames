@@ -3,30 +3,30 @@ const Battle = (() => {
   const MOVE_SECONDS=3, RECOVERY_SECONDS=3, LEAF_SECONDS=6;
   // name, attack, health, speed, mana, base attack range, rules
   const cards = [
-    ['爆裂スライム',5,1,3,2,1,'接敵で自爆。破壊時も周囲8マスの敵に5ダメージ'],
-    ['氷狼',3,3,5,2,1,'高速で目標を追う近接型'],
-    ['岩の守護者',2,12,1,4,1,'耐久12の前衛。晶石の壁にも最適'],
+    ['爆裂スライム',3,1,3,2,1,'接敵で自爆。破壊時も周囲8マスの敵に3ダメージ'],
+    ['氷狼',2,3,5,2,1,'高速で目標を追う近接型'],
+    ['岩の守護者',1,12,1,4,1,'耐久12の前衛。晶石の壁にも最適'],
     ['偵察フクロウ',1,2,5,2,2,'2マス以内の敵晶石を見破る。射程2'],
     ['若葉の精',1,2,3,1,1,LEAF_SECONDS+'秒ごとに周囲の傷ついた味方1体を2回復（本陣以外）'],
-    ['赤竜',4,8,3,5,2,'射程2の遠距離攻撃'],
-    ['溶岩の巨人',5,15,2,6,1,'攻撃5・耐久15の大型前衛']
+    ['赤竜',3,8,3,5,2,'射程2の遠距離攻撃'],
+    ['溶岩の巨人',3,15,2,6,1,'攻撃3・耐久15の大型前衛']
   ].map(([name,atk,hp,speed,cost,range,info],id)=>({id,name,atk,hp,speed,cost,range,info}));
   const spells=[
-    ['雷撃',2,'敵単体','敵モンスター1体に3ダメージ'],
-    ['火球',3,'範囲','3×3の敵モンスターに2ダメージ',1],
+    ['雷撃',1,'敵単体','敵モンスター1体に3ダメージ'],
+    ['火球',2,'範囲','3×3の敵モンスターに2ダメージ',1],
     ['マナシールド',1,'味方','4秒間、味方1体の次の被ダメージを無効化'],
-    ['帰還',1,'味方','味方1体を本陣の隣へ転送して防衛'],
-    ['突風',2,'範囲','3×3の敵を敵陣方向へ最大2マス押す',1],
-    ['引力',3,'範囲','5×5の敵味方を中心へ最大2マス引く',2],
-    ['晶石移設',1,'自晶石','自分の晶石を選び、自陣の空きマスへ移す'],
-    ['強制起動',1,'自晶石','自分の晶石を破壊し、破壊時特性を発動'],
-    ['魔力遮断',2,'敵晶石','敵晶石の回復と特性を6秒停止'],
+    ['帰還',1,'味方','味方1体を本陣の隣へ転送し、耐久を最大3回復して防衛'],
+    ['突風',1,'範囲','3×3の敵を敵陣方向へ最大2マス押す',1],
+    ['引力',2,'範囲','5×5の敵味方を中心へ最大2マス引く',2],
+    ['晶石移設',0,'自晶石','自分の晶石を選び、自陣の空きマスへ移す'],
+    ['強制起動',0,'自晶石','自分の晶石を破壊し、破壊時特性を発動'],
+    ['魔力遮断',1,'敵晶石','敵晶石の回復と特性を6秒停止'],
     ['魔力の前借り',0,'マナ','マナ＋3（上限まで）。自然回復を8秒停止']
   ].map(([name,cost,kind,info,radius=0],i)=>({id:9+i,name,cost,kind,info,radius,spell:true}));
   // IDs 7 and 8 are reserved for the crystal and stronghold sprites.
   for(const c of spells)cards[c.id]=c;
   cards[19]={id:19,name:'黄金スライム',atk:1,hp:1,speed:4,cost:1,range:1,info:'破壊時にマナ＋2（上限まで）'};
-  cards[20]={id:20,name:'分裂スライム',atk:2,hp:1,speed:3,cost:2,range:1,info:'破壊時、周囲8マスの空きに子を最大2体出す'};
+  cards[20]={id:20,name:'分裂スライム',atk:1,hp:1,speed:3,cost:2,range:1,info:'破壊時、周囲8マスの空きに子を最大2体出す'};
   cards[21]={id:21,name:'子スライム',atk:1,hp:1,speed:3,cost:0,range:1,info:'分裂で出現。子は分裂しない'};
   const W=7,H=10;
   const distance=(a,b)=>Math.max(Math.abs(a.x-b.x),Math.abs(a.y-b.y));
@@ -34,20 +34,18 @@ const Battle = (() => {
   const home=(side,y)=>side?y<3:y>=H-3;
   const steps=[[0,-1],[0,1],[-1,0],[1,0],[-1,-1],[1,-1],[-1,1],[1,1]];
   class Game {
-    constructor(open=true,level=1,seed=1,guided=false){
+    constructor(open=true,level=1,seed=1){
       this.formationOpen=open;
       this.seed=seed; this.level=level; this.t=0; this.paused=true; this.result=null;
       this.units=[]; this.serial=0; this.events=[]; this.aiAt=[5,3,1.5][level];
       this.nextPulse=RECOVERY_SECONDS;
       this.players=[0,1].map(side=>({
-        mana:open?4:3,ready:0,freeze:0,swapAt:0,hand:[0,1,2],deck:[3,19,4,20,5,6],
-        magic:spells.map(c=>c.id),
+        mana:open?4:3,ready:0,freeze:0,swapAt:0,hand:[],deck:[0,1,2,3,4,5,6,19,20,...spells.map(c=>c.id)],
         base:this.add(side,'base',8,3,side?0:9)
       }));
       for(const p of this.players){
-        this.shuffle(p.magic);
-        if(guided)p.magic=[9,11,16,...p.magic.filter(id=>![9,11,16].includes(id))];
-        p.hand.push(...p.magic.splice(0,2));
+        this.shuffle(p.deck);
+        p.hand=p.deck.splice(0,5);
       }
       if(open) for(const s of [0,1]){
         const row=s?1:8;
@@ -68,12 +66,16 @@ const Battle = (() => {
         [list[i],list[j]]=[list[j],list[i]];
       }
     }
+    refill(p,i){
+      p.deck.push(p.hand[i]);
+      p.hand[i]=p.deck.shift();
+    }
     exchange(s,i){
       const p=this.players[s];
       if(this.result!==null)return '対戦は終了しました';
-      if(i!==3&&i!==4)return '交換する魔法を選択';
+      if(!Number.isInteger(i)||i<0||i>=p.hand.length)return '交換するカードを選択';
       if(this.t+1e-8<p.swapAt)return '交換まであと'+Math.ceil(p.swapAt-this.t)+'秒';
-      p.magic.push(p.hand[i]);p.hand[i]=p.magic.shift();
+      this.refill(p,i);
       p.swapAt=this.t+15;
       return '';
     }
@@ -117,7 +119,7 @@ const Battle = (() => {
       this.formationOpen=false;
       const u=this.add(s,gem?'gem':'unit',id,x,y);
       if(gem)p.ready=this.t+8;else p.mana=Math.max(0,p.mana-c.cost);
-      p.hand[i]=p.deck.shift();p.deck.push(id);
+      this.refill(p,i);
       this.emit('spawn',u,gem?'上限＋1':'召喚'); return '';
     }
     validTarget(s,id,u){
@@ -178,7 +180,7 @@ const Battle = (() => {
       }
       p.mana-=c.cost;
       this.formationOpen=false;
-      p.hand[i]=p.magic.shift();p.magic.push(id);
+      this.refill(p,i);
       this.emit('spell',id===18?p.base:cell,c.name);
       if(id===9)this.hurt(target,3);
       if(id===10)for(const u of victims)this.hurt(u,2);
@@ -190,7 +192,11 @@ const Battle = (() => {
         const u=m.u;
         u.prev=id===12||id===15?null:{x:u.x,y:u.y,t:this.t};
         u.x=m.x;u.y=m.y;
-        if(id===12){u.order=null;u.guard=true}
+        if(id===12){
+          u.order=null;u.guard=true;
+          const heal=Math.min(3,u.max-u.hp);
+          if(heal){u.hp+=heal;this.emit('heal',u,'＋'+heal)}
+        }
       }
       this.units=this.units.filter(u=>u.hp>0);
       this.checkResult();
@@ -320,7 +326,7 @@ const Battle = (() => {
         if(u.order?.target?.hp===0)u.order=null;
         if(!attack)continue;
         this.emit('strike',attack,'',u);
-        u.since=this.t;u.next=this.t+1.2;
+        u.since=this.t;u.next=this.t+1.8;
       }
       for(const {u,attack} of intents){
         if(!attack)continue;
@@ -349,9 +355,9 @@ const Battle = (() => {
         foes=this.units.filter(u=>!u.s&&u.type==='unit'),
         gems=this.units.filter(u=>u.s&&u.type==='gem');
       const near=(a,b,r)=>b.some(u=>distance(a,u)<=r);
-      for(const i of [3,4]){
+      for(let i=0;i<p.hand.length;i++){
         const id=p.hand[i];
-        if(p.mana<cards[id].cost)continue;
+        if(!cards[id].spell||p.mana<cards[id].cost)continue;
         let aim,source;
         switch(id){
           case 9: aim=foes.find(u=>u.hp<=3&&u.shield<=this.t);break;
@@ -375,11 +381,16 @@ const Battle = (() => {
       return false;
     }
     cpu(){
-      const p=this.players[1],cap=this.cap(1);
-      const monsters=p.hand.slice(0,3);
+      const p=this.players[1];
       const cast=this.tryMagic();
       if(this.result!==null)return;
-      if(!cast&&this.t>=p.swapAt)this.exchange(1,3+Math.floor(this.random()*2));
+      const cap=this.cap(1);
+      if(!cast&&this.t>=p.swapAt){
+        const unused=p.hand.filter(id=>cards[id].spell);
+        if(unused.length)this.exchange(1,p.hand.indexOf(unused[Math.floor(this.random()*unused.length)]));
+        else if(cards[p.deck[0]].spell)this.exchange(1,p.hand.indexOf(p.hand.reduce((a,b)=>cards[a].cost>cards[b].cost?a:b)));
+      }
+      const monsters=p.hand.filter(id=>!cards[id].spell);
       const gem=(cap<6||monsters.every(id=>cards[id].cost>cap))&&this.t>=p.ready;
       if(this.level===2){
         // Use only revealed identities. Ranged units can safely prioritize a known trap.

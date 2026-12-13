@@ -4,8 +4,11 @@ const $=s=>document.querySelector(s),board=$('#board'),ctx=board.getContext('2d'
 const art=new Image();
 const magicArt=new Image();
 let aim=null,source=null;
-let forming=false,held=null,easyPlayed=false;
-const currentSpell=()=>pick>=3?cards[game.players[0].hand[pick]]:null;
+let forming=false,held=null;
+function currentSpell(){
+  const card=cards[game.players[0].hand[pick]];
+  return card?.spell?card:null;
+}
 const rects=[[49,14,320,366],[390,43,425,326],[830,38,410,357],[21,423,377,342],
   [416,409,349,358],[765,419,489,351],[4,801,459,404],[476,808,225,382],[735,805,518,397]];
 const palette=['#ff8221','#37b4ff','#9eda40','#4d8cf4','#c9ed57','#e74d24','#ff6811'];
@@ -41,8 +44,7 @@ function resize(){
 function note(t){message=t;until=performance.now()+2100}
 function start(){
   forming=false;held=null;
-  game=new Game(opening,level,Date.now(),level===0&&!easyPlayed);
-  if(level===0)easyPlayed=true;
+  game=new Game(opening,level,Date.now());
   pick=-1;selected=drag=null;mode=false;fx=[];until=0;acc=0;
   aim=source=null;resume=false;stamp='';handKey='';dirty=true;sync();
 }
@@ -53,7 +55,7 @@ function sync(){
     handKey=key;
     $('#hand').replaceChildren(...p.hand.map((id,i)=>{
       const c=cards[id],b=document.createElement('button');
-      b.className='card'+(pick===i?' picked':'')+(c.cost>m&&!mode?' low':'');
+      b.className='card'+(pick===i?' picked':'')+(c.cost>m&&(c.spell||!mode)?' low':'');
       b.dataset.i=i;b.style.setProperty('--tint',palette[id]);
       b.onclick=e=>{if(e.detail===0)choose(i)};
       if(c.spell){
@@ -76,9 +78,9 @@ function sync(){
   if(source&&source.hp<=0){source=null;note('移設する晶石を選び直してください')}
   const spell=currentSpell(),freeze=Math.max(0,Math.ceil(p.freeze-game.t));
   const tip=now<until?message:forming?(held?cards[held.id].name+' → 光る空きマスへ':'青の味方か晶石を選び、空きマスへ。完了で戻る'):source?'移設先の空きマスを選択':aim?'範囲を確認して「発動」':info?(mode?'晶石化 · 耐久'+info.hp+' / ':'')+info.info:
-    selected?describePlan(selected):game.t===0?'カードを選び、下3列に配置して開始':game.paused?'停止中 · 配置や指示ができます':'味方を選択して移動・防衛・攻撃';
+    selected?describePlan(selected):game.t===0?'カードを選択 · 不要な手札は交換できます':game.paused?'停止中 · 配置や指示ができます':'味方を選択して移動・防衛・攻撃';
   const cooldown=Math.max(0,Math.ceil(p.swapAt-game.t-1e-8));
-  const code=[cooldown,forming,game.canArrange(),p.deck[0],p.magic[0],t,wait,cap,Math.floor(p.mana*20),game.paused,game.players[0].base.hp,game.players[1].base.hp,tip,mode,selected?.key,selected?.guard,pick,freeze,!!aim].join('|');
+  const code=[cooldown,forming,game.canArrange(),p.deck[0],t,wait,cap,Math.floor(p.mana*20),game.paused,game.players[0].base.hp,game.players[1].base.hp,tip,mode,selected?.key,selected?.guard,pick,freeze,!!aim].join('|');
   if(code===stamp)return;
   stamp=code;
   $('#arrange').hidden=!game.canArrange();
@@ -86,11 +88,13 @@ function sync(){
   $('#arrange').classList.toggle('active',forming);
   $('footer').classList.toggle('forming',forming);
   $('#summon').hidden=$('#gem').hidden=!!spell||forming;
-  $('#swap').hidden=!spell;
+  $('#swap').hidden=pick<0;
   $('#swap').disabled=cooldown>0;
   $('#swap').textContent=cooldown?'交換 '+cooldown+'秒':'交換';
-  $('#nextUnit').textContent='次 ▸ '+cards[p.deck[0]].name+'  ♦'+cards[p.deck[0]].cost;
-  $('#nextSpell').textContent='次 ▸ '+cards[p.magic[0]].name+'  ♦'+cards[p.magic[0]].cost;
+  const next=cards[p.deck[0]];
+  $('#next').classList.toggle('magic',!!next.spell);
+  $('#nextKind').textContent=next.spell?'✦ 魔法':'⚔ モンスター';
+  $('#nextCard').textContent=next.name+'　♦'+next.cost;
   $('#cancel').hidden=!spell;
   $('#cast').hidden=!(aim||spell?.id===18);
   $('#meter').classList.toggle('frozen',freeze>0);
@@ -246,7 +250,7 @@ function hit(e){
 function choose(i){
   forming=false;held=null;
   aim=source=null;pick=i;selected=null;until=0;dirty=true;
-  if(i>=3)mode=false;
+  if(currentSpell())mode=false;
   sync();
 }
 function castAt(x,y){
@@ -263,7 +267,7 @@ $('#swap').onclick=()=>{
   const error=game.exchange(0,pick);
   if(error){note(error);return}
   const name=cards[game.players[0].hand[pick]].name;
-  choose(-1);note(name+' に交換しました');
+  mode=false;choose(-1);note(name+' に交換しました');
 };
 $('#arrange').onclick=()=>{
   const enter=!forming;
@@ -345,17 +349,17 @@ function panel(help=false){
   $('#content').innerHTML=help?
     '<h2>浮島の晶石バトル</h2><p>左上のメニューで難易度と初期配置を選べます。3分以内に赤い本陣を破壊。時間切れは本陣の残り耐久で判定します。同点は引き分けです。</p>'+
     '<b>開戦前の布陣</b><p>前線から始めるときは「布陣」で青の味方を選び、光る空きマスに移せます。モンスターは下4列、晶石は下3列。「完了」で通常操作へ。開始するかカードを使用すると布陣は終了します。</p>'+
-    '<b>① 召喚か晶石化を選ぶ</b><p>手札を自陣の下3列にドラッグ、またはカードと空きマスを順にタップ。同じカードを再タップで解除。手札の下に次のモンスターと魔法の名前・コストが出ます。</p>'+
+    '<b>① 召喚か晶石化を選ぶ</b><p>手札を自陣の下3列にドラッグ、またはカードと空きマスを順にタップ。同じカードを再タップで解除。手札の下に次の1枚の種類・名前・コストが出ます。</p>'+
     '<b>② 晶石で上限を増やす</b><p>マナは2秒で1回復。晶石化は無料で8秒に1回。上限は3から最大10。破壊されると上限が1下がり、超過分も失います。</p>'+
     '<b>③ 味方を動かす</b><p>味方を選び、空きマスで移動、敵で追跡攻撃。ドラッグも可能。普段は近くの敵へ自動進軍。位置を指定した移動の後も自動戦闘に戻ります。召喚は同時に9体まで。</p>'+
     '<p>1マスの移動間隔は3秒÷速度です。氷狼は0.6秒、岩の守護者は3秒です。</p>'+
-    '<b>戦闘の見方</b><p>味方を選ぶと金枠が射程、水色の破線が現在の最短経路、赤い矢印と四隅の印が攻撃対象です。経路は敵や障害物に応じて変わります。耐久の下の金色ゲージは次の行動までの準備。射程内なら満タンで攻撃します。同時に攻撃できる相手とは相打ちも起こります。</p>'+
+    '<b>戦闘の見方</b><p>味方を選ぶと金枠が射程、水色の破線が現在の最短経路、赤い矢印と四隅の印が攻撃対象です。経路は敵や障害物に応じて変わります。耐久の下の金色ゲージは次の行動までの準備。射程内なら満タンで攻撃します。通常攻撃は1.8秒間隔です。同時に攻撃できる相手とは相打ちも起こります。</p>'+
     '<b>④ 緑の範囲で回復・防衛</b><p>味方を選ぶと回復範囲が緑に光ります。晶石から2マス、本陣から1マス以内（斜め含む）の味方モンスター全員が3秒ごとに耐久＋1。重なっても1回です。若葉の精は別に6秒ごとに周囲の味方1体を2回復します。</p>'+
     '<p>味方を選んで「防衛」を押すと追跡をやめ、射程内の敵を迎撃します。「守」の味方に移動先を指示すると到着後に防衛します。「解除」か敵への攻撃指示で防衛を終了します。</p>'+
     '<b>⑤ 正体を見破る</b><p>晶石は動けず通常攻撃もしません。元の耐久と特性は維持。偵察か固有特性の発動で正体が判明します。共通の範囲回復では正体は分かりません。</p>'+
-    '<b>⑥ 魔法を使う</b><p>左3枚はモンスター、右2枚は魔法。使った枠に同じ種類のカードを補充します。魔法は晶石化できません。単体魔法はカードと紫の対象を順にタップ、またはドラッグで即発動。範囲魔法は着弾点を選び、橙色の範囲を見て「発動」。移設は晶石、移設先の順に指定します。前借りは「発動」で確定します。</p>'+
+    '<b>⑥ 魔法を使う</b><p>紫枠が魔法、金枠がモンスターです。魔法は晶石化できません。単体魔法はカードと紫の対象を順にタップ、またはドラッグで即発動。範囲魔法は着弾点を選び、橙色の範囲を見て「発動」。移設は晶石、移設先の順に指定します。前借りは「発動」で確定します。</p>'+
     '<p>「盾」は防護、「封」は遮断の残り秒数。同じ効果は時間のみ更新。魔法で直接本陣を攻撃することはできません。突風・引力は障害物の手前で止まります。停止中も魔法を使えます。</p>'+
-    '<b>⑦ 魔法を交換する</b><p>魔法は対戦ごとに混ぜます。このページで最初の「やさしい」対戦は雷撃とマナシールド、次に強制起動。魔法を選び「交換」で山札の一番下に戻し、次の魔法を引けます。無料で開戦前から使え、再使用は試合時間で15秒後です。</p>'+
+    '<b>⑦ 手札の補充と交換</b><p>モンスター9枚と魔法10枚を混ぜて5枚引きます。すべて魔法やすべてモンスターになることもあります。使用したカードは山札の一番下へ戻り、次の1枚が同じ枠に入ります。不要なカードを選んで「交換」すれば、効果を使わずに同じ手順で引き直せます。全枠共通で、無料で開戦前から使え、再使用は試合時間で15秒後です。</p>'+
     '<b>耐久1の晶石に注意</b><p>爆裂・黄金・分裂の3種類。黄金は破壊後のマナ上限まで回復。分裂は召喚上限9体まで。魔力遮断中はどの晶石も破壊時の特性が働きません。</p>'+
     '<b>左上はコスト、下は ⚔攻撃 ♥耐久 »速度</b>'+cards.map(c=>'<p>'+c.name+'（'+(c.id===21?'分裂専用':c.cost)+'） '+c.info+'</p>').join('')+
     '<p>停止中も配置・指示ができます。別タブに移ると停止します。保存機能はなく、再読み込みで初期状態に戻ります。</p>':
