@@ -249,13 +249,15 @@ const Battle = (() => {
       return '';
     }
     inRecovery(s,cell){
-      return this.units.some(v=>v.s===s&&v.hp>0&&v.muted<=this.t&&v.type!=='unit'&&
+      return this.units.some(v=>v.s===s&&v.hp>0&&v.muted<=this.t+1e-8&&v.type!=='unit'&&
         distance(v,cell)<=(v.type==='gem'?2:1));
     }
     recover(){
       // Check each recipient once, regardless of the number of nearby sources.
       for(const u of this.units){
-        if(u.type!=='unit'||u.hp<=0||u.hp>=u.max||!this.inRecovery(u.s,u))continue;
+        if(u.type==='base'||u.hp<=0||u.hp>=u.max)continue;
+        // A muted crystal cannot use a nearby source to bypass its own suppression.
+        if(u.type==='gem' ? u.muted>this.t+1e-8 : !this.inRecovery(u.s,u))continue;
         u.hp++;
         this.emit('heal',u,'＋1');
       }

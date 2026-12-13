@@ -167,10 +167,37 @@ test('recovery pulse is shared, paused with the match, and never reveals a gem',
  for(let i=0;i<59;i++)g.tick(.05);
  assert.equal(edge.hp,10);g.tick(.05);
  assert.deepEqual([edge.hp,overlap.hp,outside.hp,enemy.hp],[11,11,10,10]);
- assert.deepEqual([base.hp,a.hp,b.hp,a.known,b.known],[88,10,10,false,false]);
- g.hurt(b,10);g.hurt(a,10);g.tick(3);
+ assert.deepEqual([base.hp,a.hp,b.hp,a.known,b.known],[88,11,11,false,false]);
+ g.hurt(b,b.hp);g.hurt(a,a.hp);g.tick(3);
  assert.equal(edge.hp,11);assert.equal(overlap.hp,12);
  g.tick(3);assert.equal(overlap.hp,12);
+});
+test('both sides regenerate once per pulse even beside a base and gem, unless silenced',()=>{
+ for(const s of [0,1]){
+  const g=new Game(false),y=s?1:8;
+  const gem=g.add(s,'gem',2,3,y),near=g.add(s,'gem',2,2,y);
+  g.hurt(gem,2);g.hurt(near,1);g.hurt(g.players[s].base,1);
+  prepare(g,17,1-s);assert.equal(g.cast(1-s,3,3,y),'');
+  g.tick(6);assert.equal(near.hp,11);
+  g.paused=false;g.aiAt=100;
+  for(let i=0;i<60;i++)g.tick(.05);
+  assert.deepEqual([gem.hp,near.hp],[10,12]);
+  for(let i=0;i<60;i++)g.tick(.05);
+  assert.deepEqual([gem.hp,near.hp,g.players[s].base.hp],[11,12,89]);
+  const heals=g.events.filter(e=>e.type==='heal'&&e.key===gem.key);
+  assert.equal(heals.length,1);assert.equal(heals[0].id,null);assert.equal(gem.known,false);
+  g.tick(3);g.tick(3);assert.equal(gem.hp,12);
+ }
+});
+test('an isolated crystal heals under attack, but lethal damage resolves before the pulse',()=>{
+ for(const hp of [2,12]){
+  const g=new Game(false),gem=g.add(0,'gem',2,1,7),wolf=g.add(1,'unit',1,1,6);
+  gem.hp=hp;wolf.next=3;g.aiAt=99;g.paused=false;
+  for(let i=0;i<60;i++)g.tick(.05);
+  assert.equal(gem.hp,hp===2?0:11);
+  assert.equal(g.cap(0),hp===2?3:4);
+  assert.equal(g.events.some(e=>e.key===gem.key&&e.type==='heal'),hp!==2);
+ }
 });
 test('base heals diagonally at one tile on both sides, never revives the fallen',()=>{
  for(const s of [0,1]){
