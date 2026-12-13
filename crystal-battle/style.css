@@ -22,6 +22,14 @@ footer{border-top:2px solid #e3bc77;background:linear-gradient(#0c213e,#060f22);
 .actions{margin:4px 0 7px}
 .actions button{padding:0 9px;white-space:nowrap}
 #guard{border-color:#80ebba;color:#b9ffdd}
+#arrange{border-color:#60dada;color:#9ff}
+#swap{color:#e8caff;border-color:#b598ee}
+#swap:disabled{color:#bfb3cf;border-color:#65627b}
+.actions:has(#swap:not([hidden])) button{padding:0 4px;font-size:12px}
+#next{display:grid;grid-template-columns:3fr 2fr;text-align:center;font-size:clamp(11px,2.9vw,13px);line-height:1.7;margin-top:3px;gap:4px}
+#next span{color:#ffe3a8;background:#352c23;border-radius:5px;white-space:nowrap}
+#next #nextSpell{background:#292044;color:#e1c8ff}
+footer.forming #hand{opacity:.52}
 #guard[aria-pressed=true]{background:#11624d;color:white}
 .actions:has(#guard:not([hidden])) button{padding:0 5px}
 .active,.picked{border-color:#bcffff!important;box-shadow:0 0 8px #00dfff,inset 0 0 10px #078ad5!important;color:#a8ffff}

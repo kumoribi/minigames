@@ -58,7 +58,7 @@ function prepare(g,id,s=0){
  p.hand.splice(3,2,...a.slice(0,2));p.magic=a.slice(2);
 }
 test('spells reject invalid targets, mana shortages, crystal conversion and finished matches',()=>{
- const g=new Game(true),p=g.players[0],before=JSON.stringify(p);
+ const g=new Game(true),p=g.players[0];prepare(g,9);const before=JSON.stringify(p);
  for(const [x,y] of [[3,0],[1,1],[2,6],[0,0],[-1,2]])assert.ok(g.cast(0,3,x,y));
  assert.ok(g.place(0,3,true,0,7));assert.ok(g.place(0,4,false,0,7));
  assert.ok(g.cast(0,0,1,3));assert.equal(JSON.stringify(p),before);
@@ -66,17 +66,18 @@ test('spells reject invalid targets, mana shortages, crystal conversion and fini
  p.mana=3;g.result=0;assert.ok(g.cast(0,3,1,3));assert.equal(g.at(1,3).hp,3);
 });
 test('lightning and fireball affect only enemy units and refill only the spell slot',()=>{
- const g=new Game(true),p=g.players[0];p.mana=6;
+ const g=new Game(true),p=g.players[0];p.mana=6;prepare(g,9);
+ const next=p.magic[0],other=p.hand[4];
  const ally=g.add(0,'unit',2,2,3),gem=g.add(1,'gem',2,2,2);
  assert.equal(g.cast(0,3,1,3),'');assert.equal(g.at(1,3),undefined);
- assert.deepEqual(p.hand,[0,1,2,10,11]);assert.equal(p.mana,4);
+ assert.deepEqual(p.hand,[0,1,2,next,other]);assert.equal(p.mana,4);prepare(g,10);
  assert.ok(g.cast(0,3,0,9));assert.equal(g.cast(0,3,2,3),'');
  assert.deepEqual([g.at(3,3).hp,ally.hp,gem.hp,p.mana],[10,12,12,1]);
  assert.equal(new Set([...p.hand.slice(3),...p.magic]).size,10);
 });
 test('shield refreshes for four seconds and absorbs one hit, not multiple hits',()=>{
  const g=new Game(true),u=g.at(5,6);
- assert.equal(g.cast(0,4,5,6),'');g.t=1;prepare(g,11);g.cast(0,3,5,6);
+ prepare(g,11);assert.equal(g.cast(0,3,5,6),'');g.t=1;prepare(g,11);g.cast(0,3,5,6);
  assert.equal(u.shield,5);g.hurt(u,5);assert.equal(u.hp,12);g.hurt(u,1);assert.equal(u.hp,11);
  prepare(g,11);g.cast(0,3,5,6);g.t=5;g.hurt(u,1);assert.equal(u.hp,10);
 });
@@ -127,7 +128,7 @@ test('borrowing caps mana and stops regeneration for eight active seconds',()=>{
  g.paused=false;g.tick(8);assert.equal(p.mana,0);g.tick(2);assert.equal(p.mana,1);
 });
 test('CPU targets visible units, never sees the identity of a hidden enemy crystal',()=>{
- const g=new Game(true);g.tryMagic();assert.equal(g.at(2,6),undefined);
+ const g=new Game(true);prepare(g,9,1);g.tryMagic();assert.equal(g.at(2,6),undefined);
  prepare(g,17,1);g.add(1,'unit',2,1,7);g.players[1].mana=5;
  assert.ok(g.tryMagic());assert.ok(g.at(1,8).muted>0);assert.equal(g.visible(g.at(1,8),1),null);
 });
@@ -199,7 +200,7 @@ test('setup, placement, mana and cooldown',()=>{
  assert.equal(p.mana,4);
  g.hurt(g.at(1,7),12);assert.equal(p.mana,3);
  assert.equal(g.place(0,1,false,2,7),'');assert.equal(p.mana,1);
- assert.ok(g.place(0,0,false,3,7));assert.equal(new Set([...p.hand.slice(0,3),...p.deck]).size,7);
+ assert.ok(g.place(0,0,false,3,7));assert.equal(new Set([...p.hand.slice(0,3),...p.deck]).size,9);
  assert.equal(new Set([...p.hand.slice(3),...p.magic]).size,10);
 });
 test('hidden, scouted, triggered and dead crystals',()=>{
@@ -236,6 +237,60 @@ test('win, loss, draw and timeout',()=>{
   if(r<2)g.hurt(g.players[1-r].base,90);else g.t=179.99;
   g.tick(.05);assert.equal(g.result,r);assert.ok(g.paused);assert.ok(g.place(0,0,false,1,7));
  }
+});
+test('seeded decks have 10 different spells, 3 possible fragile crystals and a guided opening',()=>{
+ const orders=new Set(),fragile=new Set();
+ for(let seed=0;seed<120;seed++){
+  const g=new Game(true,1,seed),p=g.players[0];
+  assert.deepEqual(p,new Game(true,1,seed).players[0]);
+  const ids=[...p.hand.slice(3),...p.magic];orders.add(ids.join());
+  assert.equal(new Set(ids).size,10);
+  const gem=g.units.find(u=>u.s&&u.type==='gem'&&u.hp===1);
+  assert.equal(g.visible(gem,0),null);fragile.add(gem.id);
+ }
+ assert.ok(orders.size>100);assert.deepEqual(fragile,new Set([0,19,20]));
+ const p=new Game(true,0,10,true).players[0];
+ assert.deepEqual([...p.hand.slice(3),p.magic[0]],[9,11,16]);
+});
+test('spell exchange rotates the preview for free with a shared game-time cooldown',()=>{
+ const g=new Game(),p=g.players[0],hand=p.hand.slice(),top=p.magic[0];
+ assert.ok(g.exchange(0,1));assert.equal(g.exchange(0,4),'');
+ assert.deepEqual(p.hand,[...hand.slice(0,4),top]);assert.equal(p.magic.at(-1),hand[4]);
+ assert.equal(p.mana,4);g.tick(20);assert.ok(g.exchange(0,3));
+ assert.equal(g.exchange(1,3),'');g.t=14.99;assert.ok(g.exchange(0,4));
+ g.t=15;assert.equal(g.exchange(0,3),'');g.t=30;g.result=1;assert.ok(g.exchange(0,4));
+});
+test('formation only moves original friendly pieces to free legal tiles before play',()=>{
+ const g=new Game(),gem=g.at(3,8),wolf=g.at(2,6);
+ for(const u of [g.at(1,3),g.at(3,9),null])assert.ok(g.arrange(u,0,8));
+ assert.ok(g.arrange(gem,0,6));assert.ok(g.arrange(wolf,5,6));
+ assert.ok(g.arrange(wolf,1,5));assert.ok(g.arrange(wolf,-1,7));
+ assert.equal(g.arrange(gem,0,7),'');assert.equal(g.arrange(wolf,0,6),'');
+ assert.equal(g.at(0,7),gem);assert.equal(g.at(0,6),wolf);assert.equal(g.players[0].mana,4);
+ assert.ok(g.place(0,1,false,0,6));assert.ok(g.canArrange());
+ g.place(0,1,false,1,7);assert.ok(g.arrange(wolf,2,6));
+ const h=new Game();prepare(h,11);h.cast(0,3,2,6);assert.ok(!h.canArrange());
+ h.paused=false;h.tick(.1);h.paused=true;assert.ok(!h.canArrange());
+});
+test('gold respects post-break cap and mute, and cannot pay twice',()=>{
+ for(const muted of [0,6]){
+  const g=new Game(false),a=g.add(0,'gem',19,3,6),p=g.players[0];a.muted=muted;p.mana=.5;
+  g.hurt(a,1);g.hurt(a,1);assert.equal(p.mana,muted?.5:2.5);
+  const b=g.add(0,'gem',19,0,7);g.hurt(b,1);assert.equal(p.mana,muted?2.5:3);
+ }
+});
+test('split uses free adjacent cells, never exceeds nine and children cannot split',()=>{
+ for(const n of [0,8,9]){
+  const g=new Game(false),a=g.add(0,'gem',20,0,0);
+  for(let i=0;i<n;i++)g.add(0,'unit',1,i%7,5+Math.floor(i/7));
+  g.add(1,'unit',2,0,1);g.hurt(a,1);
+  const kids=g.units.filter(u=>u.id===21);
+  assert.equal(kids.length,Math.min(2,9-n));
+  for(const kid of kids){assert.equal(kid.x,1);assert.ok(kid.y<=1);g.hurt(kid,1)}
+  assert.ok(!g.units.some(u=>u.id===21&&u.hp));
+ }
+ const g=new Game(false),bomb=g.add(1,'unit',0,3,4);g.add(0,'unit',20,3,5);
+ g.hurt(bomb,1);assert.equal(g.units.filter(u=>u.id===21&&u.hp).length,2);
 });
 test('36 seeded CPU games have legal positions, bounded mana and finish',()=>{
  for(let n=0;n<36;n++){

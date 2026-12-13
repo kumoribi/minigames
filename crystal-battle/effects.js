@@ -3,6 +3,7 @@
 const CombatView=(()=>{
   const hues=['#ff9638','#74eeff','#ffe29b','#b1edff','#c2ff74','#ff813a','#ff5731'];
   const TAU=Math.PI*2;
+  hues[19]='#ffdf53';hues[20]='#81ffe1';hues[21]='#75ddff';
   function stroke(color,width){
     ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();
   }
@@ -67,7 +68,7 @@ const CombatView=(()=>{
     if(goal){
       const dx=goal.x-u.x,dy=goal.y-u.y,d=Math.hypot(dx,dy)||1;
       const age=strike?now-strike.born:0;
-      const force=[.11,.24,.16,.07,.09,.08,.19][u.id];
+      const force=[.11,.24,.16,.07,.09,.08,.19][u.id]??.14;
       // Hold only the attacking pose at contact; the rest of the board keeps running.
       const thrust=strike ? force*(1-Math.max(0,(age-75)/235))**2 :
         left<=.2 && left>0 ? -.105*Math.sin(Math.PI*(.2-left)/.25) : 0;

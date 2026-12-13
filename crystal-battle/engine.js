@@ -25,28 +25,34 @@ const Battle = (() => {
   ].map(([name,cost,kind,info,radius=0],i)=>({id:9+i,name,cost,kind,info,radius,spell:true}));
   // IDs 7 and 8 are reserved for the crystal and stronghold sprites.
   for(const c of spells)cards[c.id]=c;
+  cards[19]={id:19,name:'黄金スライム',atk:1,hp:1,speed:4,cost:1,range:1,info:'破壊時にマナ＋2（上限まで）'};
+  cards[20]={id:20,name:'分裂スライム',atk:2,hp:1,speed:3,cost:2,range:1,info:'破壊時、周囲8マスの空きに子を最大2体出す'};
+  cards[21]={id:21,name:'子スライム',atk:1,hp:1,speed:3,cost:0,range:1,info:'分裂で出現。子は分裂しない'};
   const W=7,H=10;
   const distance=(a,b)=>Math.max(Math.abs(a.x-b.x),Math.abs(a.y-b.y));
   const inside=(x,y)=>Number.isInteger(x)&&Number.isInteger(y)&&x>=0&&x<W&&y>=0&&y<H;
   const home=(side,y)=>side?y<3:y>=H-3;
   const steps=[[0,-1],[0,1],[-1,0],[1,0],[-1,-1],[1,-1],[-1,1],[1,1]];
   class Game {
-    constructor(open=true,level=1,seed=1){
+    constructor(open=true,level=1,seed=1,guided=false){
+      this.formationOpen=open;
       this.seed=seed; this.level=level; this.t=0; this.paused=true; this.result=null;
       this.units=[]; this.serial=0; this.events=[]; this.aiAt=[5,3,1.5][level];
       this.nextPulse=RECOVERY_SECONDS;
       this.players=[0,1].map(side=>({
-        mana:open?4:3,ready:0,freeze:0,hand:[0,1,2,9,11],deck:[3,4,5,6],
-        magic:[10,12,13,14,15,16,17,18],
+        mana:open?4:3,ready:0,freeze:0,swapAt:0,hand:[0,1,2],deck:[3,19,4,20,5,6],
+        magic:spells.map(c=>c.id),
         base:this.add(side,'base',8,3,side?0:9)
       }));
+      for(const p of this.players){
+        this.shuffle(p.magic);
+        if(guided)p.magic=[9,11,16,...p.magic.filter(id=>![9,11,16].includes(id))];
+        p.hand.push(...p.magic.splice(0,2));
+      }
       if(open) for(const s of [0,1]){
         const row=s?1:8;
-        const ids=s?[4,2,0]:[2,0,4];
-        if(s)for(let i=2;i>0;i--){
-          const j=Math.floor(this.random()*(i+1));
-          [ids[i],ids[j]]=[ids[j],ids[i]];
-        }
+        const ids=s?[4,2,[0,19,20][Math.floor(this.random()*3)]]:[2,0,4];
+        if(s)this.shuffle(ids);
         ids.forEach((id,i)=>this.add(s,'gem',id,1+i*2,row));
         this.add(s,'unit',1,s?1:2,s?3:6);
         this.add(s,'unit',2,s?3:5,s?3:6);
@@ -55,6 +61,32 @@ const Battle = (() => {
     random(){
       this.seed=(Math.imul(this.seed,1664525)+1013904223)>>>0;
       return this.seed/4294967296;
+    }
+    shuffle(list){
+      for(let i=list.length-1;i>0;i--){
+        const j=Math.floor(this.random()*(i+1));
+        [list[i],list[j]]=[list[j],list[i]];
+      }
+    }
+    exchange(s,i){
+      const p=this.players[s];
+      if(this.result!==null)return '対戦は終了しました';
+      if(i!==3&&i!==4)return '交換する魔法を選択';
+      if(this.t+1e-8<p.swapAt)return '交換まであと'+Math.ceil(p.swapAt-this.t)+'秒';
+      p.magic.push(p.hand[i]);p.hand[i]=p.magic.shift();
+      p.swapAt=this.t+15;
+      return '';
+    }
+    canArrange(){
+      return this.formationOpen&&this.paused&&this.t===0&&this.result===null;
+    }
+    arrange(u,x,y){
+      if(!this.canArrange())return '布陣は開戦・カード使用前のみです';
+      if(!this.units.includes(u)||u.s||u.type==='base')return '青のモンスターか晶石を選択';
+      if(!inside(x,y)||y<(u.type==='gem'?7:6))return u.type==='gem'?'晶石は下3列のみ':'モンスターは下4列のみ';
+      if(this.at(x,y))return '空きマスを選択';
+      Object.assign(u,{x,y,order:null,prev:null});
+      return '';
     }
     add(s,type,id,x,y){
       const hp=type==='base'?90:cards[id].hp;
@@ -82,6 +114,7 @@ const Battle = (() => {
       if(gem&&p.ready>this.t)return '晶石化まであと'+Math.ceil(p.ready-this.t)+'秒';
       if(!gem&&Math.floor(p.mana+1e-8)<c.cost)return this.cap(s)<c.cost?'先に晶石化で上限を増やしてください':'マナが'+(c.cost-Math.floor(p.mana))+'不足しています';
       if(!gem&&this.units.filter(u=>u.s===s&&u.type==='unit').length>=9)return '召喚は同時に9体まで';
+      this.formationOpen=false;
       const u=this.add(s,gem?'gem':'unit',id,x,y);
       if(gem)p.ready=this.t+8;else p.mana=Math.max(0,p.mana-c.cost);
       p.hand[i]=p.deck.shift();p.deck.push(id);
@@ -144,6 +177,7 @@ const Battle = (() => {
         moves=[{u:target,...dest}];
       }
       p.mana-=c.cost;
+      this.formationOpen=false;
       p.hand[i]=p.magic.shift();p.magic.push(id);
       this.emit('spell',id===18?p.base:cell,c.name);
       if(id===9)this.hurt(target,3);
@@ -201,9 +235,27 @@ const Battle = (() => {
       if(u.type==='gem'){
         const p=this.players[u.s];p.mana=Math.min(p.mana,this.cap(u.s));this.emit('break',u,'上限−1');
       }
-      if(u.id===0&&u.muted<=this.t){
+      if(u.muted>this.t)return;
+      if(u.id===19){
+        this.reveal(u);
+        const p=this.players[u.s],before=p.mana;
+        p.mana=Math.min(this.cap(u.s),before+2);
+        this.emit('gold',u,'マナ＋'+(Math.floor(p.mana)-Math.floor(before)));
+      }
+      if(u.id===20){
+        this.reveal(u);
+        let count=Math.min(2,9-this.units.filter(v=>v.s===u.s&&v.type==='unit'&&v.hp>0).length);
+        for(const [dx,dy] of steps){
+          if(count<=0)break;
+          const x=u.x+dx,y=u.y+(u.s?-dy:dy);
+          if(!inside(x,y)||this.at(x,y))continue;
+          this.emit('spawn',this.add(u.s,'unit',21,x,y),'分裂');
+          count--;
+        }
+      }
+      if(u.id===0){
         this.reveal(u);this.emit('blast',u,'自爆');
-        for(const v of this.units)if(v.s!==u.s&&v.hp>0&&distance(u,v)<=1)this.hurt(v,cards[u.id].atk);
+        for(const v of this.units.slice())if(v.s!==u.s&&v.hp>0&&distance(u,v)<=1)this.hurt(v,cards[u.id].atk);
       }
     }
     // Breadth-first path to a free destination or to attack range. No diagonal corner cutting.
@@ -325,7 +377,9 @@ const Battle = (() => {
     cpu(){
       const p=this.players[1],cap=this.cap(1);
       const monsters=p.hand.slice(0,3);
-      if(this.tryMagic()&&this.result!==null)return;
+      const cast=this.tryMagic();
+      if(this.result!==null)return;
+      if(!cast&&this.t>=p.swapAt)this.exchange(1,3+Math.floor(this.random()*2));
       const gem=(cap<6||monsters.every(id=>cards[id].cost>cap))&&this.t>=p.ready;
       if(this.level===2){
         // Use only revealed identities. Ranged units can safely prioritize a known trap.
