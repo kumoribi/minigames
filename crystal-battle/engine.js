@@ -4,6 +4,7 @@ const Battle = (() => {
   const RATE=0.5, MATCH_SECONDS=180, DRAW_SECONDS=4, HAND_LIMIT=5;
   const CAP_STEP=15, CAP_MAX=10, GEM_LIMIT=4, GEM_BONUS=.1;
   const secondsLeft=duration=>Math.max(0,Math.ceil(duration/RATE-1e-8));
+  const MINION=22, MINION_LIMIT=8, PRODUCTION=10;
   const MOVE_SECONDS=3, RECOVERY_SECONDS=3, LEAF_SECONDS=6, LEAF_RANGE=2;
   // name, attack, health, speed, mana, base attack range, rules
   const cards = [
@@ -16,22 +17,23 @@ const Battle = (() => {
     ['溶岩の巨人',3,15,2,6,1,'攻撃3・耐久15の大型前衛']
   ].map(([name,atk,hp,speed,cost,range,info],id)=>({id,name,atk,hp,speed,cost,range,info}));
   const spells=[
-    ['雷撃',1,'敵単体','敵モンスター1体に3ダメージ'],
-    ['火球',2,'範囲','半径1以内の敵モンスターに2ダメージ',1],
-    ['マナシールド',1,'味方','8秒間、味方1体の次の被ダメージを無効化'],
-    ['帰還',1,'味方','味方1体を本陣の隣へ転送し、耐久を最大3回復して防衛'],
-    ['突風',1,'範囲','半径1以内の敵を敵陣方向へ最大距離2だけ押す',1],
-    ['引力',2,'範囲','半径2以内の敵味方を中心へ最大距離2だけ引く',2],
-    ['晶石移設',0,'自晶石','自分の晶石を選び、自陣の空き位置へ移す'],
-    ['強制起動',0,'自晶石','自分の晶石を破壊し、破壊時特性を発動'],
-    ['魔力遮断',1,'敵晶石','敵晶石の回復・マナ加速・特性を12秒停止'],
-    ['魔力の前借り',0,'マナ','マナ＋3（上限まで）。自然回復を16秒停止']
+    ['雷撃',1,'敵単体','敵1体に5ダメージ'],
+    ['火球',2,'範囲','半径1.5以内の敵に3ダメージ',1.5],
+    ['マナシールド',1,'味方','12秒間、味方1体の被ダメージを2回まで無効化'],
+    ['帰還',1,'味方','味方1体を本陣の隣へ転送し、耐久を最大6回復して防衛'],
+    ['突風',3,'敵全体','敵モンスターとミニオン全体を敵陣へ最大距離5押す'],
+    ['引力',2,'範囲','半径2.5以内の敵だけを中心へ最大距離2引く',2.5],
+    ['晶石移設',0,'自晶石','敵陣を含む空き位置へ移設し耐久＋4。生産進捗を維持'],
+    ['強制起動',0,'自晶石','自分の晶石を破壊し、破壊時特性を発動。マナ＋2'],
+    ['魔力遮断',1,'敵晶石','敵晶石の回復・加速・生産・特性を20秒停止'],
+    ['魔力の前借り',0,'マナ','マナ＋4（上限まで）。自然回復を10秒停止']
   ].map(([name,cost,kind,info,radius=0],i)=>({id:9+i,name,cost,kind,info,radius,spell:true}));
   // IDs 7 and 8 are reserved for the crystal and stronghold sprites.
   for(const c of spells)cards[c.id]=c;
   cards[19]={id:19,name:'黄金スライム',atk:1,hp:1,speed:4,cost:1,range:1,info:'破壊時にマナ＋2（上限まで）'};
   cards[20]={id:20,name:'分裂スライム',atk:1,hp:1,speed:3,cost:2,range:1,info:'破壊時、周囲の空き位置に子を最大2体出す'};
   cards[21]={id:21,name:'子スライム',atk:1,hp:1,speed:3,cost:0,range:1,info:'分裂で出現。子は分裂しない'};
+  cards[MINION]={id:MINION,name:'ミニオン',atk:1,hp:2,speed:2,cost:0,range:1,info:'晶石から20秒ごとに出現。自動進軍し、各軍8体まで'};
   const pool=[0,1,2,3,4,5,6,19,20,...spells.map(c=>c.id)];
   const presets=[
     ['バランス型',[0,1,1,2,2,3,4,4,5,6,19,20,9,9,10,11,12,13,16,17]],
@@ -154,16 +156,19 @@ const Battle = (() => {
     }
     arrange(u,x,y){
       if(!this.canArrange())return '布陣は開戦・カード使用前のみです';
-      if(!this.units.includes(u)||u.s||u.type==='base')return '青のモンスターか晶石を選択';
+      if(!this.units.includes(u)||u.id===MINION||u.s||u.type==='base')return '青のモンスターか晶石を選択';
       if(!inside(x,y)||y<(u.type==='gem'?6.5:5.5))return u.type==='gem'?'晶石は下側30％のみ':'モンスターは下側40％のみ';
       if(!this.free(x,y,u))return '空き位置を選択';
       Object.assign(u,{x,y,order:null});
       return '';
     }
     add(s,type,id,x,y){
+      if(type==='gem'&&this.gems(s).length>=GEM_LIMIT)return null;
+      if(id===MINION&&(type!=='unit'||this.minions(s).length>=MINION_LIMIT))return null;
       const hp=type==='base'?90:cards[id].hp;
       const u={key:++this.serial,s,type,id,x,y,hp,max:hp,known:type!=='gem',since:this.t,next:this.t+.45,
-        heal:this.t,order:null,guard:false,shield:0,muted:0};
+        heal:this.t,order:null,guard:false,shield:0,blocks:0,muted:0};
+      if(type==='gem')u.production=0;
       this.units.push(u); return u;
     }
     free(x,y,ignore){
@@ -180,6 +185,25 @@ const Battle = (() => {
     cap(side,time=this.t){return Math.min(CAP_MAX,3+Math.floor(time/CAP_STEP))}
     capWait(){return this.cap()===CAP_MAX?0:secondsLeft((this.cap()-2)*CAP_STEP-this.t)}
     gems(s){return this.units.filter(u=>u.s===s&&u.type==='gem'&&u.hp>0)}
+    minions(s){return this.units.filter(u=>u.s===s&&u.id===MINION&&u.hp>0)}
+    troops(s){return this.units.filter(u=>u.s===s&&u.type==='unit'&&u.id!==MINION&&u.hp>0)}
+    produce(start){
+      for(const gem of this.units){
+        if(gem.type!=='gem'||gem.hp<=0||gem.muted>this.t)continue;
+        gem.production+=Math.max(0,this.t-Math.max(start,gem.muted));
+        if(gem.production+EPS<PRODUCTION)continue;
+        // A missed cycle never creates a backlog.
+        gem.production=Math.max(0,gem.production-PRODUCTION)%PRODUCTION;
+        if(this.minions(gem.s).length>=MINION_LIMIT)continue;
+        for(const [dx,dy] of steps){
+          const x=gem.x+dx,y=gem.y+(gem.s?-dy:dy);
+          if(!this.free(x,y))continue;
+          const child=this.add(gem.s,'unit',MINION,x,y);
+          this.emit('spawn',child,'',gem);
+          break;
+        }
+      }
+    }
     manaBonus(s){return this.gems(s).filter(u=>u.muted<=this.t).length*GEM_BONUS}
     regenerate(s,start){
       const p=this.players[s],gems=this.gems(s);
@@ -205,14 +229,14 @@ const Battle = (() => {
     place(s,i,gem,x,y){
       const p=this.players[s],id=p.hand[i],c=cards[id];
       if(this.result!==null)return '対戦は終了しました';
-      if(!c)return 'カードを選んでください';
+      if(!c||id===MINION)return 'カードを選んでください';
       if(c.spell)return '魔法は召喚・晶石化できません';
       if(!inside(x,y)||!home(s,y))return '自陣の色付き範囲に配置できます';
       if(!this.free(x,y))return '空いている位置を選択';
       if(gem&&this.gems(s).length>=GEM_LIMIT)return '晶石は同時に4個までです';
       if(gem&&p.ready>this.t)return '晶石化まであと'+secondsLeft(p.ready-this.t)+'秒';
       if(!gem&&Math.floor(p.mana+1e-8)<c.cost)return this.cap(s)<c.cost?'マナ上限が'+c.cost+'になるまであと'+secondsLeft((c.cost-3)*CAP_STEP-this.t)+'秒':'マナが'+(c.cost-Math.floor(p.mana))+'不足しています';
-      if(!gem&&this.units.filter(u=>u.s===s&&u.type==='unit').length>=9)return '召喚は同時に9体まで';
+      if(!gem&&this.troops(s).length>=9)return '召喚は同時に9体まで';
       this.formationOpen=false;
       const u=this.add(s,gem?'gem':'unit',id,x,y);
       if(gem)p.ready=this.t+8;else p.mana=Math.max(0,p.mana-c.cost);
@@ -234,7 +258,7 @@ const Battle = (() => {
       const moves=[];
       for(const u of units){
         const body=occupied.find(v=>v.u===u);
-        const end=wind?{x:u.x,y:clamp(u.y+dy*2,H-1)}:toward(u,center,2);
+        const end=wind?{x:u.x,y:clamp(u.y+dy*5,H-1)}:toward(u,center,2);
         end.x=clamp(end.x,W-1);end.y=clamp(end.y,H-1);
         let lo=0,hi=distance(u,end);
         if(clear(u,end,occupied,body))lo=hi;
@@ -255,18 +279,18 @@ const Battle = (() => {
       if(!c?.spell)return '魔法を選択してください';
       if(p.mana<c.cost)return 'マナが'+(c.cost-Math.floor(p.mana))+'不足しています';
       const onField=c.radius?Number.isFinite(x)&&Number.isFinite(y)&&x>=-.5&&x<W-.5&&y>=-.5&&y<H-.5:inside(x,y);
-      if(id!==18&&!onField)return '盤面を選択してください';
+      if(id!==18&&!(id===13&&x===undefined&&y===undefined)&&!onField)return '盤面を選択してください';
       const target=this.at(x,y);
       let moves=[],victims=[];
-      if(c.radius){
-        victims=this.units.filter(u=>u.hp>0&&u.type==='unit'&&(id===14||u.s!==s)&&within(u,cell,c.radius));
+      if(c.radius||id===13){
+        victims=this.units.filter(u=>u.hp>0&&u.type==='unit'&&u.s!==s&&(id===13||within(u,cell,c.radius)));
         if(id!==10)moves=this.displacement(s,id,cell,victims);
       }else if(id===18){
         if(p.freeze>this.t)return '前借り中です';
         if(p.mana>=this.cap(s))return 'マナが満タンです';
       }else if(id===15){
         if(!this.units.includes(source)||!this.validTarget(s,id,source))return '自分の晶石を選択してください';
-        if(!this.free(x,y,source)||!home(s,y)||distance(source,cell)<EPS)return '自陣の空き位置を選択';
+        if(!this.free(x,y)||distance(source,cell)<EPS)return '盤面の空き位置を選択';
         moves=[{u:source,x,y}];
       }else if(!this.validTarget(s,id,target))return c.kind+'を選択してください';
       if(id===12){
@@ -280,20 +304,25 @@ const Battle = (() => {
       p.mana-=c.cost;
       this.formationOpen=false;
       this.spend(p,i);
-      this.emit('spell',id===18?p.base:cell,c.name);
-      if(id===9)this.hurt(target,3);
-      if(id===10)for(const u of victims)this.hurt(u,2);
-      if(id===11)target.shield=this.t+4;
-      if(id===16)this.hurt(target,target.hp);
-      if(id===17)target.muted=this.t+6;
-      if(id===18){p.mana=Math.min(this.cap(s),p.mana+3);p.freeze=this.t+8}
+      this.emit('spell',id===18||id===13?p.base:cell,c.name);
+      if(id===9)this.hurt(target,5);
+      if(id===10)for(const u of victims)this.hurt(u,3);
+      if(id===11){target.shield=this.t+6;target.blocks=2}
+      if(id===16){
+        this.hurt(target,target.hp);
+        const before=p.mana;
+        p.mana=Math.min(this.cap(s),before+2);
+        this.emit('mana',p.base,'マナ＋'+(Math.floor(p.mana)-Math.floor(before)));
+      }
+      if(id===17)target.muted=this.t+10;
+      if(id===18){p.mana=Math.min(this.cap(s),p.mana+4);p.freeze=this.t+5}
       for(const m of moves){
         const u=m.u;
         if(id===13||id===14)this.emit('shift',{...u,x:m.x,y:m.y},'',u);
         u.x=m.x;u.y=m.y;
-        if(id===12){
-          u.order=null;u.guard=true;
-          const heal=Math.min(3,u.max-u.hp);
+        if(id===12||id===15){
+          if(id===12){u.order=null;u.guard=u.id!==MINION}
+          const heal=Math.min(id===12?6:4,u.max-u.hp);
           if(heal){u.hp+=heal;this.emit('heal',u,'＋'+heal)}
         }
       }
@@ -316,12 +345,12 @@ const Battle = (() => {
       }
     }
     toggleGuard(u){
-      if(!u||u.type!=='unit'||u.hp<=0||this.result!==null)return;
+      if(!u||u.id===MINION||u.type!=='unit'||u.hp<=0||this.result!==null)return;
       u.guard=!u.guard;
       if(u.order?.target)u.order=null;
     }
     command(u,x,y){
-      if(!u||u.type!=='unit'||u.hp<=0||!inside(x,y)||this.result!==null)return '移動できません';
+      if(!u||u.id===MINION||u.type!=='unit'||u.hp<=0||!inside(x,y)||this.result!==null)return '移動できません';
       const target=this.at(x,y);
       if(target===u&&distance(u,{x,y})<EPS){u.order=null;return ''}
       if(target&&target!==u&&target.s===u.s)return '味方がいます';
@@ -336,7 +365,10 @@ const Battle = (() => {
     }
     hurt(u,n,selfDestruct=false){
       if(u.hp<=0)return;
-      if(!selfDestruct&&u.shield>this.t){u.shield=0;this.emit('block',u,'防御');return}
+      if(!selfDestruct&&u.shield>this.t){
+        if(--u.blocks<=0)u.shield=0;
+        this.emit('block',u,'防御');return;
+      }
       u.hp=Math.max(0,u.hp-n); this.emit('hit',u,'−'+n);
       if(u.hp)return;
       if(u.type==='unit')this.emit('defeat',u);
@@ -352,7 +384,7 @@ const Battle = (() => {
       }
       if(u.id===20){
         this.reveal(u);
-        let count=Math.min(2,9-this.units.filter(v=>v.s===u.s&&v.type==='unit'&&v.hp>0).length);
+        let count=Math.min(2,9-this.troops(u.s).length);
         for(const [dx,dy] of steps){
           if(count<=0)break;
           const x=u.x+dx,y=u.y+(u.s?-dy:dy);
@@ -501,15 +533,15 @@ const Battle = (() => {
         if(id==null||!cards[id].spell||p.mana<cards[id].cost)continue;
         let aim,source;
         switch(id){
-          case 9: aim=foes.find(u=>u.hp<=3&&u.shield<=this.t);break;
-          case 10: aim=foes.find(u=>foes.filter(v=>within(u,v,1)).length>=2);break;
+          case 9: aim=foes.find(u=>u.hp<=5&&u.shield<=this.t);break;
+          case 10: aim=foes.find(u=>foes.filter(v=>within(u,v,1.5)).length>=2);break;
           case 11: aim=allies.find(u=>u.shield<=this.t&&near(u,foes,2));break;
           case 12: aim=allies.find(u=>u.hp<=u.max/2&&u.y>2);break;
-          case 13: aim=foes.find(u=>u.y<=2);break;
-          case 14: aim=gems.find(u=>u.id===0&&near(u,foes,2)&&!near(u,foes,1));break;
+          case 13: aim=foes.find(u=>u.y<=2)||foes.filter(u=>u.y<5).at(2);break;
+          case 14: aim=gems.find(u=>u.id===0&&near(u,foes,2.5)&&!near(u,foes,1));break;
           case 15:
             source=gems.find(u=>u.id===0&&!near(u,foes,1));
-            if(source)for(let y=0;y<3&&!aim;y++)for(let x=0;x<W;x++){
+            if(source)for(let y=H-1;y>=0&&!aim;y--)for(let x=0;x<W;x++){
               if(this.free(x,y)&&near({x,y},foes,1)){aim={x,y};break}
             }
             break;
@@ -575,6 +607,7 @@ const Battle = (() => {
       }
       this.regenerate(0,start);
       this.regenerate(1,start);
+      this.produce(start);
       if(this.t+1e-8>=this.aiAt){this.cpu();this.aiAt=this.t+[7,4.5,2.6][this.level]}
       if(this.result!==null)return;
       const actors=this.units.filter(u=>u.hp>0&&u.type!=='base').sort((a,b)=>a.key-b.key);
@@ -593,6 +626,6 @@ const Battle = (() => {
       if(!a||!b||this.t>=MATCH_SECONDS){this.result=a===b?2:a>b?0:1;this.paused=true}
     }
   }
-  return {Game,cards,spells,W,H,home,pool,presets,validDeck,MATCH_SECONDS,secondsLeft,LEAF_RANGE,GAP,HAND_LIMIT,GEM_LIMIT};
+  return {Game,cards,spells,W,H,home,pool,presets,validDeck,MATCH_SECONDS,secondsLeft,LEAF_RANGE,GAP,HAND_LIMIT,GEM_LIMIT,MINION,MINION_LIMIT,PRODUCTION};
 })();
 if(typeof module!=='undefined')module.exports=Battle;

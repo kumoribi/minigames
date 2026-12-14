@@ -3,7 +3,7 @@
 const CombatView=(()=>{
   const hues=['#ff9638','#74eeff','#ffe29b','#b1edff','#c2ff74','#ff813a','#ff5731'];
   const TAU=Math.PI*2;
-  hues[19]='#ffdf53';hues[20]='#81ffe1';hues[21]='#75ddff';
+  hues[19]='#ffdf53';hues[20]='#81ffe1';hues[21]='#75ddff';hues[22]='#dafcff';
   function stroke(color,width){
     ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();
   }
