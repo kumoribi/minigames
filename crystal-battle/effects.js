@@ -24,15 +24,12 @@ const CombatView=(()=>{
   function tactics(u,plan){
     ctx.save();ctx.lineJoin='round';ctx.lineCap='round';
     const range=cards[u.id].range;
-    const x1=Math.max(0,u.x-range)*cw+2,y1=Math.max(0,u.y-range)*ch+2;
-    const x2=Math.min(W,u.x+range+1)*cw-2,y2=Math.min(H,u.y+range+1)*ch-2;
-    ctx.beginPath();ctx.roundRect(x1,y1,x2-x1,y2-y1,7);
+    const {x,y}=u.screen;
+    ctx.beginPath();ctx.arc(x,y,range*size,0,TAU);
     ctx.fillStyle='#ffcc4d17';ctx.fill();stroke('#553009bb',4);stroke('#ffdf71',2);
     if(u.id===4){
-      const r=Battle.LEAF_RANGE;
-      const left=Math.max(0,u.x-r),top=Math.max(0,u.y-r);
-      ctx.beginPath();ctx.roundRect(left*cw+2,top*ch+2,(Math.min(W,u.x+r+1)-left)*cw-4,(Math.min(H,u.y+r+1)-top)*ch-4,7);
-      stroke('#155739',4);stroke('#92ffc2',2);
+      ring(x,y,Battle.LEAF_RANGE*size,'#155739',4);
+      ring(x,y,Battle.LEAF_RANGE*size,'#92ffc2',2);
       if(plan.patient)ring(plan.patient.screen.x,plan.patient.screen.y,size*.43,'#92ffc2',3);
     }
     const route=plan.route||[],enemy=plan.attack||plan.target;
@@ -152,7 +149,10 @@ const CombatView=(()=>{
   function effect(e){
     const age=now-e.born,k=Math.min(1,age/650),x=X(e.x),y=Y(e.y);
     ctx.save();ctx.lineCap='round';ctx.globalAlpha=Math.min(1,(1-k)*2);
-    if(e.type==='heal'){
+    if(e.type==='shift'&&!reduced.matches&&age<260){
+      ctx.globalAlpha=1-age/260;
+      ctx.beginPath();ctx.moveTo(X(e.from.x),Y(e.from.y));ctx.lineTo(x,y);stroke('#dcbaff',3);
+    }else if(e.type==='heal'){
       if(e.from&&!reduced.matches&&age<360){
         const sx=X(e.from.x),sy=Y(e.from.y),p=age/360;
         const px=sx+(x-sx)*p,py=sy+(y-sy)*p;

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>浮島の晶石バトル</title>
-<link rel="stylesheet" href="style.css?v=90">
+<link rel="stylesheet" href="style.css?v=91">
 </head>
 <body>
 <main>
@@ -13,7 +13,7 @@
 <div class="bar"><div id="meter"></div><b id="count"></b><button id="redraw">引き直し</button><button id="arrange">布陣</button><button id="run">▶ 開始</button></div>
 <div class="actions"><button id="summon">召喚</button><button id="gem">晶石化</button><button id="guard" hidden>防衛</button><button id="cancel" hidden>取消</button><button id="cast" hidden>発動</button><button id="swap" hidden>交換</button><div id="hint" aria-live="polite"></div></div>
 <div id="hand"></div>
-<div id="next">次の1枚 <span id="nextKind"></span><span id="nextCard"></span></div>
+<div id="next"><span id="drawTime"></span>次の1枚 <span id="nextKind"></span><span id="nextCard"></span></div>
 </footer>
 </main>
 <dialog id="builder" aria-label="デッキ構築">
@@ -37,7 +37,7 @@
   <div id="drawActions"><button id="keepHand">戻る</button><button id="confirmDraw"></button></div>
 </dialog>
 <dialog id="panel"><div id="content"></div><button id="close">閉じる</button></dialog>
-<script src="engine.js?v=90"></script><script src="effects.js?v=90"></script><script src="decks.js?v=90"></script><script src="game.js?v=90"></script>
+<script src="engine.js?v=91"></script><script src="effects.js?v=91"></script><script src="decks.js?v=91"></script><script src="game.js?v=91"></script>
 <script>
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && document.querySelector('script[src^="decks.js"]')) {
   navigator.serviceWorker.register('../service-worker.js', {updateViaCache:'none'})

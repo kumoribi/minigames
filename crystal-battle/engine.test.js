@@ -2,7 +2,7 @@ const {test}=require('node:test');
 const {readFileSync}=require('node:fs');
 const {join}=require('node:path');
 const assert=require('node:assert/strict');
-const {Game,cards,presets,validDeck,pool,secondsLeft,MATCH_SECONDS}=require('./engine.js');
+const {Game,GAP,cards,presets,validDeck,pool,secondsLeft,MATCH_SECONDS}=require('./engine.js');
 // All other rule tests use simulation seconds. Drive the public frame clock here.
 function runSeconds(g,seconds){
  for(let i=0;i<Math.round(seconds*20);i++)g.advanceReal(.05);
@@ -25,8 +25,8 @@ test('real seconds: wolf, dragon, guardian, strike and CPU intervals',()=>{
  for(const [id,delay] of [[1,1.2],[5,2],[2,6]]){
   const g=new Game(),u=g.add(0,'unit',id,2,8);
   g.aiAt=999;g.paused=false;g.command(u,2,4);runSeconds(g,.9);
-  assert.equal(u.y,7);runSeconds(g,delay-.05);assert.equal(u.y,7);
-  runSeconds(g,.05);assert.equal(u.y,6);
+  assert.equal(u.y,8);runSeconds(g,delay/2);assert.ok(Math.abs(u.y-7.5)<1e-6);
+  runSeconds(g,delay/2);assert.ok(Math.abs(u.y-7)<1e-6);
  }
  const g=new Game(),v=g.add(1,'gem',2,1,5);
  g.add(0,'unit',1,1,6);g.paused=false;
@@ -49,7 +49,7 @@ test('opening wolves trade lethal strikes regardless of array order',()=>{
   const g=new Game(true);g.aiAt=999;
   if(reverse)g.units.reverse();
   g.paused=false;
-  for(let i=0;i<21;i++)g.tick(.05);
+  for(let i=0;i<23;i++)g.tick(.05);
   assert.deepEqual(g.units.filter(u=>u.type==='unit'&&u.id===1).map(u=>u.hp),[1,1]);
   g.events.length=0;
   for(let i=0;i<36;i++)g.tick(.05);
@@ -80,14 +80,33 @@ test('preview detours around corners and shared destinations never stack',()=>{
  const g=new Game(false),a=g.add(0,'unit',1,2,5);
  g.add(0,'gem',2,3,5);g.command(a,4,5);
  const path=g.plan(a).route;
- assert.equal(path.length,4);
- assert.equal(path[0].x,2);
- g.t=1;g.resolve([a]);
- assert.deepEqual({x:a.x,y:a.y},path[0]);
+ assert.ok(path.length>1);
+ a.guard=true;g.aiAt=999;g.paused=false;
+ for(let i=0;i<140;i++){
+  g.tick(.025);assert.ok(Math.hypot(a.x-3,a.y-5)>=GAP-1e-6);
+ }
+ assert.deepEqual([a.x,a.y],[4,5]);
  const movers=[1,3].map(x=>g.add(0,'unit',1,x,7));
- for(const u of movers)g.command(u,2,7);
- g.t=2;g.resolve(movers);
- assert.equal(movers.filter(u=>u.x===2&&u.y===7).length,1);
+ for(const u of movers){g.command(u,2,7);u.guard=true}
+ runSeconds(g,3);
+ assert.ok(Math.abs(movers[0].x-movers[1].x)>=GAP-1e-6);
+});
+test('direct movement follows arbitrary angles without snapping and stops at the requested point',()=>{
+ const g=new Game(),a=g.add(0,'unit',1,1.1,6.2);
+ a.guard=true;g.paused=false;g.aiAt=999;
+ assert.equal(g.command(a,3.5,4.4),'');
+ runSeconds(g,2.1);
+ assert.ok(Math.abs(a.x-1.9)<1e-6&&Math.abs(a.y-5.6)<1e-6);
+ runSeconds(g,3);assert.deepEqual([a.x,a.y],[3.5,4.4]);
+ assert.ok(g.command(a,NaN,1));
+ assert.equal(g.command(a,3.68,4.48),'');runSeconds(g,.4);
+ assert.deepEqual([a.x,a.y],[3.68,4.48]);
+});
+test('circular targeting excludes diagonal corners and uses moving centres',()=>{
+ const g=new Game(),u=g.add(0,'unit',1,2,4),v=g.add(1,'unit',2,2.85,4.85);
+ assert.ok(!g.plan(u).attack);prepare(g,10);
+ assert.ok(g.cast(0,3,2,4));v.x=2.4;
+ assert.equal(g.plan(u).attack,v);assert.equal(g.cast(0,3,2,4),'');assert.equal(v.hp,10);
 });
 test('targeting and generic damage effects preserve crystal secrecy',()=>{
  const g=new Game(false),a=g.add(0,'unit',1,2,5),gem=g.add(1,'gem',2,3,5);
@@ -98,15 +117,15 @@ test('targeting and generic damage effects preserve crystal secrecy',()=>{
 });
 // Set up known draws without duplicating or removing cards.
 function prepare(g,id,s=0,slot=3){
- const p=g.players[s],a=[...p.hand,...p.deck];
+ const p=g.players[s],a=[...p.hand,...p.deck].filter(id=>id!=null);
  let k=a.indexOf(id);
  if(k<0){k=a.findLastIndex(v=>a.indexOf(v)!==a.lastIndexOf(v));assert.ok(k>=0);a[k]=id}
  [a[slot],a[k]]=[a[k],a[slot]];
  p.hand=a.slice(0,5);p.deck=a.slice(5);
 }
 function checkDeck(p){
- assert.equal(p.hand.length,5);assert.equal(p.deck.length,15);
- assert.ok(validDeck([...p.hand,...p.deck]));
+ assert.equal(p.hand.length,5);assert.equal(p.deck.length,15+p.hand.filter(id=>id==null).length);
+ assert.ok(validDeck([...p.hand,...p.deck].filter(id=>id!=null)));
 }
 test('spells reject invalid targets, mana shortages, crystal conversion and finished matches',()=>{
  const g=new Game(true),p=g.players[0];prepare(g,9);prepare(g,11,0,4);prepare(g,0,0,0);const before=JSON.stringify(p);
@@ -116,9 +135,9 @@ test('spells reject invalid targets, mana shortages, crystal conversion and fini
  p.mana=0;assert.ok(g.cast(0,3,1,3));assert.equal(g.at(1,3).hp,3);
  p.mana=3;g.result=0;assert.ok(g.cast(0,3,1,3));assert.equal(g.at(1,3).hp,3);
 });
-test('lightning and fireball affect only enemy units and refill the used slot from the mixed deck',()=>{
+test('lightning and fireball affect only enemy units and leave their slot empty',()=>{
  const g=new Game(true),p=g.players[0];p.mana=6;prepare(g,9);
- prepare(g,2,0,5);const expected=p.hand.slice();expected[3]=2;
+ prepare(g,2,0,5);const expected=p.hand.slice();expected[3]=null;
  const ally=g.add(0,'unit',2,2,3),gem=g.add(1,'gem',2,2,2);
  assert.equal(g.cast(0,3,1,3),'');assert.equal(g.at(1,3),undefined);
  assert.deepEqual(p.hand,expected);assert.equal(p.mana,5);prepare(g,10);
@@ -144,14 +163,14 @@ test('gust pushes from both sides and respects boundaries, allies and obstacles'
   const g=new Game(false),dy=s?1:-1;
   const a=g.add(1-s,'unit',1,2,4),b=g.add(1-s,'unit',1,3,4),friend=g.add(s,'unit',1,4,4);
   g.add(0,'gem',2,3,4+dy);prepare(g,13,s);
-  assert.equal(g.cast(s,3,3,4),'');assert.deepEqual([a.y,b.y,friend.y],[4+dy*2,4,4]);
+  assert.equal(g.cast(s,3,3,4),'');assert.deepEqual([a.y,friend.y],[4+dy*2,4]);assert.ok(Math.abs(b.y-4-dy*(1-GAP))<1e-5);
   a.y=s?9:0;prepare(g,13,s);g.players[s].mana=3;assert.ok(g.cast(s,3,2,a.y));
  }
 });
 test('gravity moves both sides without stacking or pulling structures',()=>{
  const g=new Game(false),a=g.add(0,'unit',1,1,4),b=g.add(1,'unit',1,5,4);
  const gem=g.add(1,'gem',2,3,5);prepare(g,14);
- assert.equal(g.cast(0,3,3,4),'');assert.equal(a.x,3);assert.equal(b.x,4);
+ assert.equal(g.cast(0,3,3,4),'');assert.equal(a.x,3);assert.ok(Math.abs(b.x-3-GAP)<1e-5);
  assert.equal(g.at(3,5),gem);assert.equal(new Set(g.units.map(u=>u.x+7*u.y)).size,g.units.length);
 });
 test('relocation preserves a damaged crystal and forced detonation resolves only once',()=>{
@@ -183,23 +202,23 @@ test('CPU targets visible units, never sees the identity of a hidden enemy cryst
  prepare(g,17,1,0);g.add(1,'unit',2,1,7);g.players[1].mana=5;
  assert.ok(g.tryMagic());assert.ok(g.at(1,8).muted>0);assert.equal(g.visible(g.at(1,8),1),null);
 });
-test('normal steps respect speed and pause, attack cadence stays at 1.8 seconds',()=>{
+test('continuous speed respects pause and keeps attack cadence',()=>{
  for(const [id,frames] of [[1,12],[4,20],[6,30],[2,60]]){
   const g=new Game(false),u=g.add(0,'unit',id,1,8);
   g.aiAt=999;g.paused=false;g.command(u,1,5);
-  while(u.y===8&&g.t<1)g.tick(.05);
-  assert.equal(u.y,7);
-  g.paused=true;g.tick(5);g.paused=false;
-  for(let i=1;i<frames;i++)g.tick(.05);
-  assert.equal(u.y,7);g.tick(.05);assert.equal(u.y,6);
-  const target=g.add(1,'unit',2,2,6);
-  g.command(u,2,6);g.t=u.next;g.act(u);
+  g.tick(.45);
+  for(let i=1;i<=frames;i++){
+   g.tick(.05);assert.ok(Math.abs(u.y-(8-i/frames))<1e-6);
+  }
+  const y=u.y;g.paused=true;g.tick(5);assert.equal(u.y,y);g.paused=false;
+  const target=g.add(1,'unit',2,2,y);
+  g.command(u,2,y);g.act(u);
   assert.equal(u.next,g.t+1.8);
  }
 });
 test('recovery pulse is shared, paused with the match, and never reveals a gem',()=>{
  const g=new Game(false),a=g.add(0,'gem',2,1,7),b=g.add(0,'gem',2,3,7);
- const edge=g.add(0,'unit',2,5,5),overlap=g.add(0,'unit',2,2,8);
+ const edge=g.add(0,'unit',2,5,7),overlap=g.add(0,'unit',2,3,8);
  const outside=g.add(0,'unit',2,6,5),enemy=g.add(1,'unit',2,1,6);
  for(const u of g.units){u.hp-=2;u.next=100}
  const base=g.players[0].base;
@@ -240,10 +259,10 @@ test('an isolated crystal heals under attack, but lethal damage resolves before 
   assert.equal(g.events.some(e=>e.key===gem.key&&e.type==='heal'),hp!==2);
  }
 });
-test('base heals diagonally at one tile on both sides, never revives the fallen',()=>{
+test('base heals within radius one on both sides, never revives the fallen',()=>{
  for(const s of [0,1]){
   const g=new Game(false),y=s?1:8;
-  const u=g.add(s,'unit',1,2,y),v=g.add(s,'unit',1,1,y),dead=g.add(s,'unit',1,4,y);
+  const u=g.add(s,'unit',1,3,y),v=g.add(s,'unit',1,2,y),dead=g.add(s,'unit',1,4,y);
   u.hp=v.hp=1;g.hurt(dead,3);g.recover();
   assert.deepEqual([u.hp,v.hp,dead.hp],[2,1,0]);
  }
@@ -260,7 +279,7 @@ test('leaf heals on the first active frame and stacks independently with common 
 });
 test('idle leaf saves its cast, prioritizes lowest ratio in two tiles and respects cooldown on both sides',()=>{
  for(const side of [0,1]){
-  const g=new Game(false),leaf=g.add(side,'unit',4,2,4),a=g.add(side,'unit',1,2,5),b=g.add(side,'gem',2,4,6);
+  const g=new Game(false),leaf=g.add(side,'unit',4,2,4),a=g.add(side,'unit',1,2,5),b=g.add(side,'gem',2,3.2,5.6);
   const enemy=g.add(1-side,'unit',2,3,4),far=g.add(side,'unit',2,5,4);
   leaf.hp=1;enemy.hp=1;g.players[side].base.hp=1;g.t=8;g.support(leaf);
   assert.equal(leaf.heal,0);
@@ -279,8 +298,8 @@ test('leaf follows into range, holds, respects guard and orders, and resumes com
  g.command(l,0,4);assert.equal(g.plan(l).attack,e);
  g.command(l,0,6);assert.equal(g.plan(l).route.at(-1).y,6);
  g.command(l,0,5);
- for(let i=0;i<3;i++){g.act(l);g.t++}
- assert.equal(l.x,3);g.act(l);assert.equal(a.hp,6);
+ for(let i=0;i<120;i++){g.act(l);g.t+=.025}
+ assert.ok(Math.abs(l.x-3)<1e-6);g.act(l);assert.equal(a.hp,6);
  assert.equal(g.plan(l).route,undefined);assert.equal(e.hp,3);
  a.hp=a.max;g.t++;assert.ok(g.plan(l).target);
 });
@@ -292,7 +311,7 @@ test('a muted leaf crystal waits for silence to end and never follows',()=>{
 });
 test('guard holds the destination, attacks in range, and releases on attack command',()=>{
  const g=new Game(false),u=g.add(0,'unit',1,1,8),v=g.add(1,'unit',2,5,7);
- g.command(u,1,7);g.toggleGuard(u);g.t=1;g.act(u);g.t=2;g.act(u);
+ g.command(u,1,7);g.toggleGuard(u);g.t=1;for(let i=0;i<25;i++){g.act(u);g.t+=.025}
  assert.deepEqual([u.x,u.y,u.guard],[1,7,true]);
  v.x=2;g.act(u);assert.equal(v.hp,10);
  v.x=5;g.t=4;g.act(u);assert.equal(u.x,1);
@@ -378,11 +397,27 @@ test('both sides rotate every slot for free on the same 15s cooldown per side',(
  }
  g.t=600;g.result=1;assert.ok(g.exchange(0,3));
 });
-test('monster in last slot draws a spell, spell in first slot draws a monster',()=>{
- const g=new Game(true),p=g.players[0];
+test('usage leaves stable slots, draw at 12s and 24s, full hands never bank a draw',()=>{
+ const g=new Game(true),p=g.players[0];g.aiAt=999;g.paused=false;
+ runSeconds(g,12);assert.equal(g.nextDraw,12);
  prepare(g,1,0,4);prepare(g,9,0,0);prepare(g,11,0,5);prepare(g,3,0,6);
- assert.equal(g.place(0,4,false,0,7),'');assert.equal(p.hand[4],11);assert.equal(p.deck.at(-1),1);
- assert.equal(g.cast(0,0,1,3),'');assert.equal(p.hand[0],3);assert.equal(p.deck.at(-1),9);checkDeck(p);
+ const victim=g.add(1,'unit',2,0,1);
+ assert.equal(g.place(0,4,false,0,7),'');assert.equal(p.hand[4],null);assert.equal(p.deck.at(-1),1);
+ assert.equal(g.cast(0,0,victim.x,victim.y),'');assert.equal(p.hand[0],null);assert.equal(p.deck.at(-1),9);
+ assert.ok(g.exchange(0,4));checkDeck(p);
+ g.paused=true;runSeconds(g,15);g.paused=false;
+ runSeconds(g,11.95);assert.equal(p.hand[0],null);runSeconds(g,.05);
+ assert.equal(p.hand[0],11);assert.equal(p.hand[4],null);
+ runSeconds(g,12);assert.equal(p.hand[4],3);checkDeck(p);
+});
+test('crystals use a card and an empty CPU hand waits for the same draw pulse',()=>{
+ const g=new Game(),p=g.players[0],cpu=g.players[1];prepare(g,2);
+ assert.equal(g.place(0,3,true,1.2,7.1),'');assert.equal(p.hand[3],null);
+ for(let i=0;i<5;i++)g.spend(cpu,i);
+ g.cpu();assert.ok(cpu.hand.every(v=>v===null));
+ g.aiAt=999;g.paused=false;runSeconds(g,12);
+ assert.equal(cpu.hand.filter(v=>v!==null).length,1);assert.notEqual(p.hand[3],null);
+ for(const side of g.players)checkDeck(side);
 });
 test('approved attack values, spell costs and full recall healing',()=>{
  assert.deepEqual([0,1,2,3,4,5,6,19,20,21].map(i=>cards[i].atk),[3,2,1,1,1,3,3,1,1,1]);
@@ -475,7 +510,10 @@ test('36 seeded CPU games have legal positions, bounded mana and finish',()=>{
   for(let i=0;i<3610&&g.result===null;i++){
    g.tick(.05);
    if(i%10===0){
-    assert.equal(new Set(g.units.map(u=>u.y*7+u.x)).size,g.units.length);
+    for(const u of g.units){
+      assert.ok(u.x>=0&&u.x<=6&&u.y>=0&&u.y<=9);
+      for(const v of g.units)if(u.key<v.key)assert.ok(Math.hypot(u.x-v.x,u.y-v.y)>=GAP-1e-6);
+    }
     g.players.forEach((p,s)=>assert.ok(p.mana>=0&&p.mana<=g.cap(s)));
    }
   }
