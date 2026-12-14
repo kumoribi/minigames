@@ -23,8 +23,7 @@ const Decks=(()=>{
       const id=+canvas.dataset.art,c=canvas.getContext('2d');
       c.clearRect(0,0,120,120);
       if(!cards[id].spell){sprite(c,id,60,60,116,112);continue}
-      const w=magicArt.naturalWidth/5,h=magicArt.naturalHeight/2,n=id-9;
-      if(w)c.drawImage(magicArt,n%5*w,Math.floor(n/5)*h,w,h,0,0,120,120);
+      spellArt(c,id,120);
     }
   }
   function message(text){

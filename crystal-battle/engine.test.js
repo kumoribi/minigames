@@ -2,7 +2,7 @@ const {test}=require('node:test');
 const {readFileSync}=require('node:fs');
 const {join}=require('node:path');
 const assert=require('node:assert/strict');
-const {Game,GAP,MINION,cards,presets,validDeck,pool,secondsLeft,MATCH_SECONDS}=require('./engine.js');
+const {Game,GAP,MINION,GROW,POISON,GUST,cards,presets,validDeck,pool,secondsLeft,MATCH_SECONDS}=require('./engine.js');
 // All other rule tests use simulation seconds. Drive the public frame clock here.
 function runSeconds(g,seconds){
  for(let i=0;i<Math.round(seconds*20);i++)g.advanceReal(.05);
@@ -115,6 +115,55 @@ test('spell strength, caps and enemy-only area effects',()=>{
  prepare(g,10);assert.equal(g.cast(0,3,1,4),'');assert.equal(u.hp,4);assert.equal(v.hp,0);
  const gold=g.add(0,'gem',19,0,8);prepare(g,16);
  assert.equal(g.cast(0,3,0,8),'');assert.equal(p.mana,5);assert.equal(gold.hp,0);
+});
+test('new spells preserve old global wind ID, fit mixed decks and work for CPU',()=>{
+ assert.equal(pool.length,22);assert.equal(cards[13].name,'大突風');assert.equal(cards[13].cost,3);
+ assert.deepEqual([GROW,POISON,GUST].map(id=>cards[id].cost),[2,3,1]);
+ const old=[1,2,2,3,4,5,19,20,9,9,9,10,10,11,12,13,13,14,17,17];
+ assert.ok(validDeck(old));assert.ok(presets[4].ids.includes(13));
+ for(const id of [GROW,POISON,GUST]){
+  const g=new Game();prepare(g,id,1,0);
+  g.add(0,'unit',1,2,3);g.add(0,'unit',MINION,3,3);g.add(1,'unit',2,5,6);
+  assert.ok(g.tryMagic());assert.equal(g.players[1].hand[0],null);
+ }
+});
+test('growth stacks on one individual through recall, powers strikes, minions and explosions',()=>{
+ const g=new Game(),a=g.add(0,'unit',2,2,4),v=g.add(1,'unit',2,3,4),gem=g.add(0,'gem',2,2,6);
+ g.t=60;g.players[0].mana=7;g.hurt(a,3);
+ prepare(g,GROW);assert.ok(g.cast(0,3,v.x,v.y));assert.ok(g.cast(0,3,gem.x,gem.y));
+ for(let i=0;i<2;i++){prepare(g,GROW);assert.equal(g.cast(0,3,a.x,a.y),'')}
+ assert.deepEqual([a.hp,a.max,g.attackPower(a),g.attackPower(v),cards[2].hp],[13,16,5,1,12]);
+ g.t++;g.act(a);assert.equal(v.hp,7);
+ prepare(g,12);assert.equal(g.cast(0,3,a.x,a.y),'');assert.deepEqual([a.hp,a.max,g.attackPower(a)],[16,16,5]);
+ const m=g.add(0,'unit',MINION,4,6);prepare(g,GROW);assert.equal(g.cast(0,3,4,6),'');
+ assert.deepEqual([m.hp,m.max,g.attackPower(m)],[4,4,3]);
+ const bomb=g.add(0,'unit',0,3,5);prepare(g,GROW);g.players[0].mana=2;
+ assert.equal(g.cast(0,3,3,5),'');g.hurt(bomb,3);assert.equal(v.hp,2);
+});
+test('poison lasts six pulses, hits both teams at radius two, respects pause, movement and structures',()=>{
+ const g=new Game(),a=g.add(0,'unit',2,1,4),b=g.add(1,'unit',2,5,4),m=g.add(1,'unit',MINION,3,5);
+ const gem=g.add(0,'gem',2,3,3);for(const u of [a,b,m])u.next=100;
+ g.aiAt=999;prepare(g,POISON);assert.equal(g.cast(0,3,3,4),'');runSeconds(g,4);
+ g.paused=false;runSeconds(g,1.95);assert.equal(m.hp,2);
+ runSeconds(g,.05);assert.deepEqual([a.hp,b.hp,m.hp,gem.hp],[11,11,1,12]);
+ m.y=6.5;runSeconds(g,10);assert.deepEqual([a.hp,b.hp,m.hp,gem.hp],[6,6,1,12]);
+ assert.equal(g.zones.length,0);runSeconds(g,2);assert.equal(a.hp,6);
+});
+test('staggered overlapping poison does not stack or drain extra shield charges',()=>{
+ const g=new Game(),u=g.add(0,'unit',2,3,8);u.next=100;g.aiAt=999;
+ prepare(g,POISON);g.cast(0,3,3,8);g.paused=false;runSeconds(g,1);
+ prepare(g,POISON,1);g.cast(1,3,3,8);u.blocks=2;u.shield=9;
+ runSeconds(g,2);assert.equal(u.blocks,1);runSeconds(g,2);assert.equal(u.blocks,0);
+ runSeconds(g,2);assert.equal(u.hp,12);assert.equal(g.players[0].base.hp,90);
+ runSeconds(g,2);assert.equal(u.hp,11);
+});
+test('single gust rejects allies and structures and only pushes its target for one mana',()=>{
+ for(const s of [0,1]){
+  const g=new Game(),y=s?2:7,a=g.add(1-s,'unit',MINION,1,y),b=g.add(1-s,'unit',1,2,y);
+  g.add(s,'unit',1,4,y);g.add(1-s,'gem',2,5,y);prepare(g,GUST,s);
+  for(const x of [0,4,5])assert.ok(g.cast(s,3,x,y));
+  assert.equal(g.cast(s,3,1,y),'');assert.deepEqual([a.y,b.y,g.players[s].mana],[s?7:2,y,2]);
+ }
 });
 test('real cooldowns and duration messages agree',()=>{
  const g=new Game(),p=g.players[0];
