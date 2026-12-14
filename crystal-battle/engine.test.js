@@ -2,7 +2,7 @@ const {test}=require('node:test');
 const {readFileSync}=require('node:fs');
 const {join}=require('node:path');
 const assert=require('node:assert/strict');
-const {Game,GAP,MINION,GROW,POISON,GUST,cards,presets,validDeck,pool,secondsLeft,MATCH_SECONDS}=require('./engine.js');
+const {Game,GAP,MINION,GROW,POISON,GUST,COLLAPSE,BLACK,RED,cards,presets,validDeck,pool,secondsLeft,MATCH_SECONDS}=require('./engine.js');
 // All other rule tests use simulation seconds. Drive the public frame clock here.
 function runSeconds(g,seconds){
  for(let i=0;i<Math.round(seconds*20);i++)g.advanceReal(.05);
@@ -117,7 +117,7 @@ test('spell strength, caps and enemy-only area effects',()=>{
  assert.equal(g.cast(0,3,0,8),'');assert.equal(p.mana,5);assert.equal(gold.hp,0);
 });
 test('new spells preserve old global wind ID, fit mixed decks and work for CPU',()=>{
- assert.equal(pool.length,22);assert.equal(cards[13].name,'大突風');assert.equal(cards[13].cost,3);
+ assert.equal(pool.length,25);assert.equal(cards[13].name,'大突風');assert.equal(cards[13].cost,3);
  assert.deepEqual([GROW,POISON,GUST].map(id=>cards[id].cost),[2,3,1]);
  const old=[1,2,2,3,4,5,19,20,9,9,9,10,10,11,12,13,13,14,17,17];
  assert.ok(validDeck(old));assert.ok(presets[4].ids.includes(13));
@@ -125,6 +125,63 @@ test('new spells preserve old global wind ID, fit mixed decks and work for CPU',
   const g=new Game();prepare(g,id,1,0);
   g.add(0,'unit',1,2,3);g.add(0,'unit',MINION,3,3);g.add(1,'unit',2,5,6);
   assert.ok(g.tryMagic());assert.equal(g.players[1].hand[0],null);
+ }
+});
+test('collapse destroys the snapshot through shields before blasts and splits, sparing buildings',()=>{
+ for(const reverse of [false,true]){
+  const g=new Game(),p=g.players[0];prepare(g,COLLAPSE);p.mana=6;
+  assert.ok(g.cast(0,3));assert.equal(p.mana,6);
+  const gem=g.add(0,'gem',2,1,4),wall=g.add(1,'gem',2,6,6);
+  const split=g.add(0,'unit',20,2,5),bomb=g.add(1,'unit',0,2,4);
+  const m=g.add(1,'unit',MINION,3,4),gold=g.add(0,'unit',19,5,8);
+  const tank=g.add(0,'unit',6,0,6);tank.shield=20;tank.blocks=2;
+  if(reverse)g.units.reverse();
+  p.mana=5;assert.ok(g.cast(0,3));assert.equal(tank.hp,15);
+  p.mana=6;assert.equal(g.cast(0,3),'');
+  assert.ok([split,bomb,m,gold,tank].every(u=>u.hp===0&&!g.units.includes(u)));
+  assert.deepEqual(g.troops(0).map(u=>u.id),[21,21]);
+  assert.deepEqual([gem.hp,wall.hp,p.mana,p.base.hp,g.players[1].base.hp],[9,12,2,90,90]);
+  checkDeck(p);
+ }
+});
+test('black altar stacks above cap, preserves overflow through recovery and pays early high costs',()=>{
+ const g=new Game(),p=g.players[0];g.aiAt=999;g.paused=false;
+ for(const id of [19,MINION]){
+  const u=g.add(0,'unit',id,1,6);u.shield=10;u.blocks=2;
+  prepare(g,BLACK);assert.equal(g.cast(0,3,1,6),'');assert.equal(u.hp,0);
+ }
+ assert.equal(p.mana,7);runSeconds(g,4);assert.equal(p.mana,7);
+ g.hurt(g.add(0,'unit',19,2,5),1);assert.equal(p.mana,7);
+ prepare(g,6);assert.equal(g.place(0,3,false,1,8),'');assert.equal(p.mana,1);
+ runSeconds(g,4);assert.equal(p.mana,2);
+ prepare(g,BLACK);p.mana=0;g.add(0,'unit',19,1,5);assert.equal(g.cast(0,3,1,5),'');assert.equal(p.mana,4);
+});
+test('red altar spends first, fills only vacancies in deck order and keeps draw clock',()=>{
+ for(const open of [0,1,3]){
+  const g=new Game(),p=g.players[0];prepare(g,RED);p.mana=0;
+  for(let i=0;i<open;i++)g.spend(p,i);
+  const next=p.deck.slice(0,Math.min(2,open+1)),clock=g.nextDraw;
+  const u=g.add(0,'unit',open?20:21,2,5);
+  assert.equal(g.cast(0,3,2,5),'');assert.equal(u.hp,0);
+  assert.equal(p.hand.filter(id=>id!=null).length,4-open+next.length);
+  assert.deepEqual(open?p.hand.filter(id=>id!=null).slice(0,1):[p.hand[3]],[next[0]]);
+  if(next.length===2)assert.equal(p.hand[open===1?3:1],next[1]);
+  if(open)assert.equal(g.troops(0).length,2);
+  assert.equal(g.nextDraw,clock);checkDeck(p);
+ }
+});
+test('altars reject hostile or missing units and structures, CPU uses all three spells',()=>{
+ for(const id of [BLACK,RED]){
+  const g=new Game(),p=g.players[0];prepare(g,id);const snapshot=JSON.stringify(p);
+  g.add(0,'gem',2,0,8);g.add(1,'unit',1,1,3);
+  for(const [x,y] of [[0,8],[1,3],[3,9],[3,0],[4,4]])assert.ok(g.cast(0,3,x,y));
+  assert.equal(JSON.stringify(p),snapshot);
+ }
+ for(const id of [BLACK,RED,COLLAPSE]){
+  const g=new Game(),p=g.players[1];prepare(g,id,1,0);p.mana=id===COLLAPSE?6:0;
+  g.spend(p,1);const m=g.add(1,'unit',MINION,2,3);
+  for(let i=0;i<3;i++)g.add(0,'unit',2,i,5);
+  assert.ok(g.tryMagic());assert.equal(m.hp,0);assert.equal(p.deck.at(-1),id);
  }
 });
 test('growth stacks on one individual through recall, powers strikes, minions and explosions',()=>{
@@ -695,7 +752,7 @@ test('36 seeded CPU games have legal positions, bounded mana and finish',()=>{
         assert.ok(u.crossing||v.crossing);
       }
     }
-    g.players.forEach((p,s)=>assert.ok(p.mana>=0&&p.mana<=g.cap(s)&&g.gems(s).length<=4&&g.minions(s).length<=4&&g.troops(s).length<=9));
+    g.players.forEach((p,s)=>assert.ok(p.mana>=0&&p.mana<=g.cap(s)+(s===1&&presets[g.cpuPreset].ids.includes(BLACK)?2:0)&&g.gems(s).length<=4&&g.minions(s).length<=4&&g.troops(s).length<=9));
    }
   }
   assert.equal(g.result,1);

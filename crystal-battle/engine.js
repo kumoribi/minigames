@@ -17,7 +17,7 @@ const Battle = (() => {
     ['溶岩の巨人',3,15,2,6,1,'攻撃3・耐久15の大型前衛']
   ].map(([name,atk,hp,speed,cost,range,info],id)=>({id,name,atk,hp,speed,cost,range,info}));
   // IDs 19–22 are creatures. Existing decks keep global wind at 13.
-  const GROW=23, POISON=24, GUST=25;
+  const GROW=23, POISON=24, GUST=25, COLLAPSE=26, BLACK=27, RED=28;
   const POISON_INTERVAL=1, POISON_DURATION=6;
   const spells=[
     ['雷撃',1,'敵単体','敵1体に5ダメージ'],
@@ -34,7 +34,10 @@ const Battle = (() => {
   spells.push(
     {id:GROW,name:'巨大化',cost:2,kind:'味方',info:'味方1体の攻撃・現在耐久・最大耐久を永続＋2。重ね掛け可'},
     {id:POISON,name:'毒エリア',cost:3,kind:'範囲',radius:2,info:'半径2の敵味方に2秒ごとに1ダメージ。12秒間、重複なし'},
-    {id:GUST,name:'突風',cost:1,kind:'敵単体',info:'敵1体を敵陣へ最大距離5押す'}
+    {id:GUST,name:'突風',cost:1,kind:'敵単体',info:'敵1体を敵陣へ最大距離5押す'},
+    {id:COLLAPSE,name:'大崩壊',cost:6,kind:'全体',info:'敵味方の全ユニットを破壊。晶石・本陣は対象外。破壊時能力は発動'},
+    {id:BLACK,name:'黒の祭壇',cost:0,kind:'生け贄',info:'味方1体を生け贄にしてマナ＋2。上限超過可'},
+    {id:RED,name:'赤の祭壇',cost:0,kind:'生け贄',info:'味方1体を生け贄にして2枚引く。手札5枚まで'}
   );
   for(const spell of spells)spell.spell=true;
   // IDs 7 and 8 are reserved for the crystal and stronghold sprites.
@@ -48,7 +51,7 @@ const Battle = (() => {
     ['バランス型',[0,1,1,2,2,3,4,4,5,6,19,20,9,9,10,11,12,13,16,17]],
     ['速攻型',[0,0,1,1,1,3,3,4,4,19,19,19,20,20,20,9,9,11,13,18]],
     ['重量級',[1,2,2,2,3,4,4,5,5,6,6,19,19,9,10,11,11,12,17,18]],
-    ['自爆コンボ',[0,0,0,1,2,3,4,19,19,20,20,10,13,14,14,15,15,16,16,16]],
+    ['自爆コンボ',[0,0,0,1,2,3,4,19,19,20,20,10,13,14,15,16,16,COLLAPSE,BLACK,RED]],
     ['魔法制御型',[1,2,2,3,4,5,19,20,9,9,10,10,11,12,13,14,17,GROW,POISON,GUST]]
   ].map(([name,ids])=>({name,ids}));
   function validDeck(ids,draft=false){
@@ -224,7 +227,7 @@ const Battle = (() => {
         const end=cap===CAP_MAX?this.t:Math.min(this.t,(cap-2)*CAP_STEP);
         let active=end-from;
         for(const u of gems)active+=GEM_BONUS*Math.max(0,end-Math.max(from,u.muted));
-        p.mana=Math.min(cap,Math.round((p.mana+active/2)*1.2e9)/1.2e9);
+        if(p.mana<cap)p.mana=Math.min(cap,Math.round((p.mana+active/2)*1.2e9)/1.2e9);
         from=end;
       }
     }
@@ -255,7 +258,7 @@ const Battle = (() => {
     validTarget(s,id,u){
       if(!u||u.hp<=0)return false;
       if(id===9||id===GUST)return u.type==='unit'&&u.s!==s;
-      if(id===11||id===12||id===GROW)return u.type==='unit'&&u.s===s;
+      if(id===11||id===12||id===GROW||id===BLACK||id===RED)return u.type==='unit'&&u.s===s;
       if(id===15||id===16)return u.type==='gem'&&u.s===s;
       return id===17&&u.type==='gem'&&u.s!==s;
     }
@@ -288,11 +291,14 @@ const Battle = (() => {
       if(!c?.spell)return '魔法を選択してください';
       if(p.mana<c.cost)return 'マナが'+(c.cost-Math.floor(p.mana))+'不足しています';
       const onField=c.radius?Number.isFinite(x)&&Number.isFinite(y)&&x>=-.5&&x<W-.5&&y>=-.5&&y<H-.5:inside(x,y);
-      if(id!==18&&!(id===13&&x===undefined&&y===undefined)&&!onField)return '盤面を選択してください';
+      if(id!==18&&!((id===13||id===COLLAPSE)&&x===undefined&&y===undefined)&&!onField)return '盤面を選択してください';
       if(locked&&(!this.units.includes(locked)||locked.hp<=0||!within(locked,cell,EPS)))return '対象がいなくなりました';
       const target=locked||this.at(x,y);
       let moves=[],victims=[];
-      if(id===10||id===14||id===13){
+      if(id===COLLAPSE){
+        victims=this.units.filter(u=>u.hp>0&&u.type==='unit');
+        if(!victims.length)return '破壊できるユニットがいません';
+      }else if(id===10||id===14||id===13){
         victims=this.units.filter(u=>u.hp>0&&u.type==='unit'&&u.s!==s&&(id===13||within(u,cell,c.radius)));
         if(id!==10)moves=this.displacement(s,id,cell,victims);
       }else if(id===18){
@@ -315,7 +321,23 @@ const Battle = (() => {
       p.mana-=c.cost;
       this.formationOpen=false;
       this.spend(p,i);
-      this.emit('spell',id===18||id===13?p.base:cell,c.name);
+      this.emit('spell',id===18||id===13||id===COLLAPSE?p.base:cell,c.name);
+      if(id===COLLAPSE){
+        // Remove the whole wave before resolving any triggers, then split last.
+        for(const u of victims)u.hp=0;
+        victims.sort((a,b)=>(a.id===20)-(b.id===20));
+        for(const u of victims)this.onDestroyed(u);
+      }
+      if(id===BLACK||id===RED){
+        this.hurt(target,target.hp,true);
+        if(id===BLACK){
+          p.mana+=2;
+          this.emit('mana',p.base,'マナ＋2');
+        }else{
+          const drawn=this.drawCards(p,2);
+          this.emit('draw',p.base,'手札＋'+drawn);
+        }
+      }
       if(id===GROW){
         target.growth+=2;target.hp+=2;target.max+=2;
         this.emit('grow',target,'＋2 / ＋2');
@@ -327,7 +349,7 @@ const Battle = (() => {
       if(id===16){
         this.hurt(target,target.hp);
         const before=p.mana;
-        p.mana=Math.min(this.cap(s),before+2);
+        p.mana=Math.max(before,Math.min(this.cap(s),before+2));
         this.emit('mana',p.base,'マナ＋'+(Math.floor(p.mana)-Math.floor(before)));
       }
       if(id===17)target.muted=this.t+10;
@@ -345,6 +367,16 @@ const Battle = (() => {
       this.units=this.units.filter(u=>u.hp>0);
       this.checkResult();
       return '';
+    }
+    drawCards(p,count){
+      let drawn=0;
+      while(drawn<count&&p.deck.length){
+        const slot=p.hand.indexOf(null);
+        if(slot<0||slot>=HAND_LIMIT)break;
+        p.hand[slot]=p.deck.shift();
+        drawn++;
+      }
+      return drawn;
     }
     attackPower(u){return cards[u.id].atk+u.growth}
     poisonTick(){
@@ -396,14 +428,16 @@ const Battle = (() => {
         u.known=true; this.emit('reveal',u,cards[u.id].name);
       }
     }
-    hurt(u,n,selfDestruct=false){
+    hurt(u,n,bypassShield=false){
       if(u.hp<=0)return;
-      if(!selfDestruct&&u.shield>this.t){
+      if(!bypassShield&&u.shield>this.t){
         if(--u.blocks<=0)u.shield=0;
         this.emit('block',u,'防御');return;
       }
       u.hp=Math.max(0,u.hp-n); this.emit('hit',u,'−'+n);
-      if(u.hp)return;
+      if(!u.hp)this.onDestroyed(u);
+    }
+    onDestroyed(u){
       if(u.type==='unit')this.emit('defeat',u);
       if(u.type==='gem'){
         this.emit('break',u,'晶石破壊');
@@ -412,7 +446,7 @@ const Battle = (() => {
       if(u.id===19){
         this.reveal(u);
         const p=this.players[u.s],before=p.mana;
-        p.mana=Math.min(this.cap(u.s),before+2);
+        p.mana=Math.max(before,Math.min(this.cap(u.s),before+2));
         this.emit('gold',u,'マナ＋'+(Math.floor(p.mana)-Math.floor(before)));
       }
       if(u.id===20){
@@ -626,6 +660,14 @@ const Battle = (() => {
         if(id==null||!cards[id].spell||p.mana<cards[id].cost)continue;
         let aim,source;
         switch(id){
+          case COLLAPSE:
+            if(foes.length>=allies.length+2&&foes.reduce((n,u)=>n+u.hp,0)>allies.reduce((n,u)=>n+u.hp,0)+4)aim=p.base;
+            break;
+          case BLACK: case RED:
+            if(id===BLACK?p.mana>=this.cap(1):!p.hand.includes(null))break;
+            aim=allies.find(u=>u.id===0&&near(u,foes,1))||
+              allies.find(u=>!u.growth&&[19,20,MINION,21].includes(u.id));
+            break;
           case GROW: aim=allies.filter(u=>u.id!==0||near(u,foes,2)).sort((a,b)=>b.hp-a.hp)[0];break;
           case POISON:
             aim=foes.find(u=>!near(u,allies,2)&&!near(u,this.zones,2)&&foes.filter(v=>within(u,v,2)).length>=2);
@@ -647,7 +689,7 @@ const Battle = (() => {
           case 17: aim=this.units.find(u=>!u.s&&u.type==='gem'&&u.muted<=this.t&&near(u,allies,2));break;
           case 18: if(p.mana<2)aim=p.base;break;
         }
-        if(aim&&!this.cast(1,i,aim.x,aim.y,source))return true;
+        if(aim&&!this.cast(1,i,aim.x,aim.y,source,id===BLACK||id===RED?aim:null))return true;
       }
       return false;
     }
@@ -696,11 +738,7 @@ const Battle = (() => {
       this.t=Math.round((this.t+dt)*3e9)/3e9;
       // Skipped draws expire even when both hands are full. Never shift a held card.
       while(this.nextDraw<=this.t+1e-8){
-        for(const p of this.players){
-          const slot=p.hand.indexOf(null);
-          if(slot>=0&&p.hand.filter(id=>id!=null).length<HAND_LIMIT&&p.deck.length)
-            p.hand[slot]=p.deck.shift();
-        }
+        for(const p of this.players)this.drawCards(p,1);
         this.nextDraw+=DRAW_SECONDS;
       }
       this.regenerate(0,start);
@@ -725,6 +763,6 @@ const Battle = (() => {
       if(!a||!b||this.t>=MATCH_SECONDS){this.result=a===b?2:a>b?0:1;this.paused=true}
     }
   }
-  return {Game,cards,spells,W,H,home,pool,presets,validDeck,MATCH_SECONDS,secondsLeft,LEAF_RANGE,GAP,HAND_LIMIT,GEM_LIMIT,MINION,MINION_LIMIT,PRODUCTION,GROW,POISON,GUST};
+  return {Game,cards,spells,W,H,home,pool,presets,validDeck,MATCH_SECONDS,secondsLeft,LEAF_RANGE,GAP,HAND_LIMIT,GEM_LIMIT,MINION,MINION_LIMIT,PRODUCTION,GROW,POISON,GUST,COLLAPSE,BLACK,RED};
 })();
 if(typeof module!=='undefined')module.exports=Battle;
