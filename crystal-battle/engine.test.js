@@ -87,9 +87,9 @@ test('crystal production pauses, survives relocation, respects silence and leave
   assert.equal(g.cast(side,3,4,side?7:2,gem),'');
   prepare(g,17,1-side);assert.equal(g.cast(1-side,3,gem.x,gem.y),'');
   runSeconds(g,20);assert.equal(gem.production,4);
-  runSeconds(g,11.95);assert.equal(g.minions(side).length,0);
+  runSeconds(g,21.95);assert.equal(g.minions(side).length,0);
   runSeconds(g,.05);const [m]=g.minions(side);
-  assert.equal(m.hp,2);assert.equal(gem.known,false);assert.ok(g.command(m,3,4));g.toggleGuard(m);assert.equal(m.guard,false);
+  assert.equal(m.hp,1);assert.equal(gem.known,false);assert.ok(g.command(m,3,4));g.toggleGuard(m);assert.equal(m.guard,false);
   assert.equal(g.players[side].mana,g.cap(side));assert.ok(g.plan(m).route);
   g.hurt(gem,gem.hp);runSeconds(g,1);assert.equal(g.minions(side)[0],m);
  }
@@ -99,13 +99,13 @@ test('separate production limits, blocked spawns, hidden crystals and no saved w
  for(let i=0;i<4;i++)g.add(0,'gem',2,i*2,8);
  assert.equal(g.add(0,'gem',2,3,4),null);
  for(let i=0;i<9;i++)g.add(0,'unit',1,i%7,4+Math.floor(i/7)).guard=true;
- for(let i=0;i<8;i++)g.add(0,'unit',MINION,i%7,2+Math.floor(i/7));
- g.tick(10);assert.equal(g.minions(0).length,8);assert.equal(g.troops(0).length,9);
- g.hurt(g.minions(0)[0],2);g.tick(.025);assert.equal(g.minions(0).length,7);
+ for(let i=0;i<4;i++)g.add(0,'unit',MINION,i%7,2+Math.floor(i/7));
+ g.tick(15);assert.equal(g.minions(0).length,4);assert.equal(g.troops(0).length,9);
+ g.hurt(g.minions(0)[0],2);g.tick(.025);assert.equal(g.minions(0).length,3);
  assert.ok(!validDeck([...pool,MINION]));
  const h=new Game(),a=h.add(0,'gem',2,0,0);
  for(const [x,y] of [[1,0],[0,1],[1,1]])h.add(0,'unit',2,x,y);
- h.t=10;h.produce(0);assert.equal(h.minions(0).length,0);assert.equal(a.production,0);
+ h.t=15;h.produce(0);assert.equal(h.minions(0).length,0);assert.equal(a.production,0);
 });
 test('spell strength, caps and enemy-only area effects',()=>{
  const g=new Game(),p=g.players[0];g.t=75;p.mana=0;prepare(g,18);
@@ -136,7 +136,7 @@ test('growth stacks on one individual through recall, powers strikes, minions an
  g.t++;g.act(a);assert.equal(v.hp,7);
  prepare(g,12);assert.equal(g.cast(0,3,a.x,a.y),'');assert.deepEqual([a.hp,a.max,g.attackPower(a)],[16,16,5]);
  const m=g.add(0,'unit',MINION,4,6);prepare(g,GROW);assert.equal(g.cast(0,3,4,6),'');
- assert.deepEqual([m.hp,m.max,g.attackPower(m)],[4,4,3]);
+ assert.deepEqual([m.hp,m.max,g.attackPower(m)],[3,3,3]);
  const bomb=g.add(0,'unit',0,3,5);prepare(g,GROW);g.players[0].mana=2;
  assert.equal(g.cast(0,3,3,5),'');g.hurt(bomb,3);assert.equal(v.hp,2);
 });
@@ -144,9 +144,9 @@ test('poison lasts six pulses, hits both teams at radius two, respects pause, mo
  const g=new Game(),a=g.add(0,'unit',2,1,4),b=g.add(1,'unit',2,5,4),m=g.add(1,'unit',MINION,3,5);
  const gem=g.add(0,'gem',2,3,3);for(const u of [a,b,m])u.next=100;
  g.aiAt=999;prepare(g,POISON);assert.equal(g.cast(0,3,3,4),'');runSeconds(g,4);
- g.paused=false;runSeconds(g,1.95);assert.equal(m.hp,2);
- runSeconds(g,.05);assert.deepEqual([a.hp,b.hp,m.hp,gem.hp],[11,11,1,12]);
- m.y=6.5;runSeconds(g,10);assert.deepEqual([a.hp,b.hp,m.hp,gem.hp],[6,6,1,12]);
+ g.paused=false;runSeconds(g,1.95);assert.equal(m.hp,1);
+ runSeconds(g,.05);assert.deepEqual([a.hp,b.hp,m.hp,gem.hp],[11,11,0,12]);
+ b.y=6.5;runSeconds(g,10);assert.deepEqual([a.hp,b.hp,m.hp,gem.hp],[6,11,0,12]);
  assert.equal(g.zones.length,0);runSeconds(g,2);assert.equal(a.hp,6);
 });
 test('staggered overlapping poison does not stack or drain extra shield charges',()=>{
@@ -206,9 +206,54 @@ test('shield cancels one strike and chained explosions fire once per unit',()=>{
  g.t=2;g.resolve([a,b]);
  assert.deepEqual(g.events.filter(e=>e.type==='blast').map(e=>e.key),[a.key,b.key]);
 });
+test('both sides can walk through allied troops, minions and crystals but not bases',()=>{
+ for(const s of [0,1]){
+  const g=new Game(),u=g.add(s,'unit',1,0,5);
+  g.add(s,'unit',2,1,5).guard=true;
+  g.add(s,'unit',MINION,2,5).next=999;
+  g.add(s,'gem',2,3,5);
+  g.command(u,4,5);u.guard=true;g.aiAt=999;g.paused=false;
+  assert.deepEqual(g.plan(u).route,[{x:4,y:5}]);
+  runSeconds(g,6);assert.deepEqual([u.x,u.y,u.order],[4,5,null]);
+  const base=g.players[s].base;
+  assert.ok(g.path({x:1,y:base.y,s},{x:5,y:base.y},0).length>1);
+ }
+});
+test('a filled goal gets a nearby stop and an impassable wall does not erase orders',()=>{
+ const g=new Game(),u=g.add(0,'unit',1,3,7);g.aiAt=999;g.paused=false;
+ g.command(u,3,4);u.guard=true;
+ const wall=[0,1,2,3].map(i=>g.add(1,'gem',2,.75+i*1.5,5));
+ runSeconds(g,1.5);assert.ok(g.plan(u).blocked);assert.deepEqual(u.order,{x:3,y:4});
+ g.hurt(wall[1],12);g.hurt(wall[2],12);
+ const gem=g.add(0,'gem',2,3,4);
+ assert.ok(g.plan(u).alternate);runSeconds(g,5);
+ assert.equal(u.order,null);assert.ok(Math.abs(Math.hypot(u.x-gem.x,u.y-gem.y)-GAP)<1e-6);
+});
+test('guarding during a crossing clears the occupied position without moving the defender',()=>{
+ const g=new Game(),u=g.add(0,'unit',1,2,6),v=g.add(0,'unit',2,2,5);
+ v.guard=true;g.aiAt=999;g.paused=false;g.command(u,2,3);
+ runSeconds(g,2);assert.ok(u.crossing);g.command(u,u.x,u.y);g.toggleGuard(u);
+ runSeconds(g,3);assert.ok(g.free(u.x,u.y,u));assert.deepEqual([v.x,v.y],[2,5]);
+});
+test('attackers spread out at melee range and retain the locked spell target while crossing',()=>{
+ const g=new Game(),a=g.add(0,'unit',1,3,6),b=g.add(0,'unit',1,3,5),v=g.add(1,'unit',2,3,3);
+ v.next=999;g.aiAt=999;g.paused=false;runSeconds(g,5);
+ assert.ok(g.free(a.x,a.y,a)&&g.free(b.x,b.y,b));assert.ok(v.hp<=8);
+ a.x=b.x;a.y=b.y;prepare(g,GROW);
+ assert.equal(g.cast(0,3,a.x,a.y,null,a),'');assert.equal(a.growth,2);assert.equal(b.growth,0);
+});
+test('a crowded front spreads around one opponent and excess attackers wait clear',()=>{
+ const g=new Game();g.paused=false;g.aiAt=999;
+ for(let i=0;i<7;i++)g.add(0,'unit',1,i,7);
+ const enemy=g.add(1,'unit',2,3,3);enemy.next=999;enemy.hp=enemy.max=999;
+ runSeconds(g,30);
+ assert.ok(g.troops(0).every(u=>g.free(u.x,u.y,u)));
+ assert.ok(g.troops(0).filter(u=>g.plan(u).attack===enemy).length>=3);
+ assert.ok(g.troops(0).some(u=>g.plan(u).blocked));
+});
 test('preview detours around corners and shared destinations never stack',()=>{
  const g=new Game(false),a=g.add(0,'unit',1,2,5);
- g.add(0,'gem',2,3,5);g.command(a,4,5);
+ g.add(1,'gem',2,3,5);g.command(a,4,5);
  const path=g.plan(a).route;
  assert.ok(path.length>1);
  a.guard=true;g.aiAt=999;g.paused=false;
@@ -491,10 +536,10 @@ test('healing gem reveals only when it heals',()=>{
 });
 test('orders respect obstacles and repeated commands cannot bypass cooldown',()=>{
  const g=new Game(false),a=g.add(0,'unit',1,1,5),b=g.add(1,'unit',2,2,5);
- g.add(0,'gem',4,1,4);assert.ok(g.command(a,1,4));
+ g.add(0,'gem',4,1,4);assert.equal(g.command(a,1,4),'');assert.ok(g.plan(a).alternate);
  assert.equal(g.command(a,2,5),'');g.t=1;g.act(a);assert.equal(b.hp,10);
  for(let i=0;i<15;i++){g.command(a,2,5);g.act(a)}assert.equal(b.hp,10);
- g.command(a,1,3);g.t=3;g.act(a);assert.notEqual(a.x,1);
+ g.command(a,1,3);g.t=3;g.act(a);assert.equal(a.x,1);assert.ok(a.y<5);
 });
 test('win, loss, draw and timeout',()=>{
  for(const r of [0,1,2]){
@@ -645,9 +690,12 @@ test('36 seeded CPU games have legal positions, bounded mana and finish',()=>{
    if(i%10===0){
     for(const u of g.units){
       assert.ok(u.x>=0&&u.x<=6&&u.y>=0&&u.y<=9);
-      for(const v of g.units)if(u.key<v.key)assert.ok(Math.hypot(u.x-v.x,u.y-v.y)>=GAP-1e-6);
+      for(const v of g.units)if(u.key<v.key&&Math.hypot(u.x-v.x,u.y-v.y)<GAP-1e-6){
+        assert.equal(u.s,v.s);assert.notEqual(u.type,'base');assert.notEqual(v.type,'base');
+        assert.ok(u.crossing||v.crossing);
+      }
     }
-    g.players.forEach((p,s)=>assert.ok(p.mana>=0&&p.mana<=g.cap(s)&&g.gems(s).length<=4&&g.minions(s).length<=8&&g.troops(s).length<=9));
+    g.players.forEach((p,s)=>assert.ok(p.mana>=0&&p.mana<=g.cap(s)&&g.gems(s).length<=4&&g.minions(s).length<=4&&g.troops(s).length<=9));
    }
   }
   assert.equal(g.result,1);

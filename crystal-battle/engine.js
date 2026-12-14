@@ -4,7 +4,7 @@ const Battle = (() => {
   const RATE=0.5, MATCH_SECONDS=180, DRAW_SECONDS=4, HAND_LIMIT=5;
   const CAP_STEP=15, CAP_MAX=10, GEM_LIMIT=4, GEM_BONUS=.1;
   const secondsLeft=duration=>Math.max(0,Math.ceil(duration/RATE-1e-8));
-  const MINION=22, MINION_LIMIT=8, PRODUCTION=10;
+  const MINION=22, MINION_LIMIT=4, PRODUCTION=15;
   const MOVE_SECONDS=3, RECOVERY_SECONDS=3, LEAF_SECONDS=6, LEAF_RANGE=2;
   // name, attack, health, speed, mana, base attack range, rules
   const cards = [
@@ -42,7 +42,7 @@ const Battle = (() => {
   cards[19]={id:19,name:'黄金スライム',atk:1,hp:1,speed:4,cost:1,range:1,info:'破壊時にマナ＋2（上限まで）'};
   cards[20]={id:20,name:'分裂スライム',atk:1,hp:1,speed:3,cost:2,range:1,info:'破壊時、周囲の空き位置に子を最大2体出す'};
   cards[21]={id:21,name:'子スライム',atk:1,hp:1,speed:3,cost:0,range:1,info:'分裂で出現。子は分裂しない'};
-  cards[MINION]={id:MINION,name:'ミニオン',atk:1,hp:2,speed:2,cost:0,range:1,info:'晶石から20秒ごとに出現。自動進軍し、各軍8体まで'};
+  cards[MINION]={id:MINION,name:'ミニオン',atk:1,hp:1,speed:2,cost:0,range:1,info:'晶石から30秒ごとに出現。自動進軍し、各軍4体まで'};
   const pool=[0,1,2,3,4,5,6,19,20,...spells.map(c=>c.id)];
   const presets=[
     ['バランス型',[0,1,1,2,2,3,4,4,5,6,19,20,9,9,10,11,12,13,16,17]],
@@ -187,7 +187,7 @@ const Battle = (() => {
       let hit,best=.5+EPS;
       for(const u of this.units){
         const d=distance(u,{x,y});
-        if(u.hp>0&&d<best){best=d;hit=u}
+        if(u.hp>0&&d<=best){best=d;hit=u}
       }
       return hit;
     }
@@ -282,14 +282,15 @@ const Battle = (() => {
       }
       return moves;
     }
-    cast(s,i,x,y,source=null){
+    cast(s,i,x,y,source=null,locked=null){
       const p=this.players[s],id=p.hand[i],c=cards[id],cell={x,y};
       if(this.result!==null)return '対戦は終了しました';
       if(!c?.spell)return '魔法を選択してください';
       if(p.mana<c.cost)return 'マナが'+(c.cost-Math.floor(p.mana))+'不足しています';
       const onField=c.radius?Number.isFinite(x)&&Number.isFinite(y)&&x>=-.5&&x<W-.5&&y>=-.5&&y<H-.5:inside(x,y);
       if(id!==18&&!(id===13&&x===undefined&&y===undefined)&&!onField)return '盤面を選択してください';
-      const target=this.at(x,y);
+      if(locked&&(!this.units.includes(locked)||locked.hp<=0||!within(locked,cell,EPS)))return '対象がいなくなりました';
+      const target=locked||this.at(x,y);
       let moves=[],victims=[];
       if(id===10||id===14||id===13){
         victims=this.units.filter(u=>u.hp>0&&u.type==='unit'&&u.s!==s&&(id===13||within(u,cell,c.radius)));
@@ -334,7 +335,7 @@ const Battle = (() => {
       for(const m of moves){
         const u=m.u;
         if(id===13||id===14||id===GUST)this.emit('shift',{...u,x:m.x,y:m.y},'',u);
-        u.x=m.x;u.y=m.y;
+        u.x=m.x;u.y=m.y;u.crossing=!this.free(u.x,u.y,u);
         if(id===12||id===15){
           if(id===12){u.order=null;u.guard=u.id!==MINION}
           const heal=Math.min(id===12?6:4,u.max-u.hp);
@@ -386,10 +387,9 @@ const Battle = (() => {
       if(!u||u.id===MINION||u.type!=='unit'||u.hp<=0||!inside(x,y)||this.result!==null)return '移動できません';
       const target=this.at(x,y);
       if(target===u&&distance(u,{x,y})<EPS){u.order=null;return ''}
-      if(target&&target!==u&&target.s===u.s)return '味方がいます';
-      if(!target&&!this.free(x,y,u))return '他の駒から離れた位置を指定してください';
-      if(target&&target!==u)u.guard=false;
-      u.order=target&&target!==u?{target}:{x,y};return '';
+      const enemy=target&&target!==u&&target.s!==u.s;
+      if(enemy)u.guard=false;
+      u.order=enemy?{target}:{x,y};return '';
     }
     reveal(u){
       if(u.type==='gem'&&!u.known){
@@ -433,11 +433,36 @@ const Battle = (() => {
     }
     // Straight steering first. Only search for waypoints when a body blocks the
     // segment. The search mesh never quantizes units, destinations or ranges.
-    path(u,goal,range){
+    // Friendly bodies only constrain resting positions, never a walking segment.
+    walls(u){
+      return this.units.filter(v=>v.s!==u.s||v.type==='base');
+    }
+    // Search outward from a contested destination, preferring the approach side.
+    nearby(u,goal,walls){
+      const start=Math.atan2(u.y-goal.y,u.x-goal.x);
+      let triedDetour=false;
+      for(let i=1;i<=40;i++){
+        const radius=i*GAP/8;
+        for(let j=0;j<24;j++){
+          const angle=start+Math.ceil(j/2)*(j%2?1:-1)*Math.PI/12;
+          const x=goal.x+radius*Math.cos(angle),y=goal.y+radius*Math.sin(angle);
+          if(!this.free(x,y,u))continue;
+          const p={x,y};
+          if(clear(u,p,walls,u))return [p];
+          if(!triedDetour){
+            triedDetour=true;
+            const route=this.path(u,p,0,walls);
+            if(route)return route;
+          }
+        }
+      }
+      return null;
+    }
+    path(u,goal,range,walls=this.walls(u)){
       const finish=a=>toward(a,goal,Math.max(0,distance(a,goal)-range));
       if(within(u,goal,range))return [];
       const direct=finish(u);
-      if(clear(u,direct,this.units,u))return [direct];
+      if(clear(u,direct,walls,u))return [direct];
       const scale=4,cols=(W-1)*scale+1,rows=(H-1)*scale+1;
       const best=new Float64Array(cols*rows).fill(Infinity);
       const open=[{x:u.x,y:u.y,cost:0,rank:0}];
@@ -448,11 +473,11 @@ const Battle = (() => {
         if(a.parent&&a.cost>best[a.key])continue;
         if(a.parent){
           const end=within(a,goal,range)?{x:a.x,y:a.y}:finish(a);
-          if(clear(a,end,this.units,u)){
+          if(clear(a,end,walls,u)){
             const route=[end];
             let p=a;
             while(p.parent){
-              if(!clear(p.parent,route[0],this.units,u))route.unshift({x:p.x,y:p.y});
+              if(!clear(p.parent,route[0],walls,u))route.unshift({x:p.x,y:p.y});
               p=p.parent;
             }
             return route;
@@ -464,7 +489,7 @@ const Battle = (() => {
           if(x<0||x>=cols||y<0||y>=rows)continue;
           const key=y*cols+x,b={x:x/scale,y:y/scale};
           const cost=a.cost+distance(a,b);
-          if(cost>=best[key]-EPS||!clear(a,b,this.units,u))continue;
+          if(cost>=best[key]-EPS||!clear(a,b,walls,u))continue;
           best[key]=cost;
           open.push({...b,key,parent:a,cost,rank:cost+distance(b,goal)});
         }
@@ -495,6 +520,27 @@ const Battle = (() => {
     // Shared by the simulation and the tactical overlay. Never mutate orders here.
     plan(u){
       if(!u||u.hp<=0||u.type!=='unit')return {};
+      const plan=this.intent(u);
+      const passing=u.crossing&&!this.free(u.x,u.y,u);
+      const foe=plan.attack||plan.target,range=cards[u.id].range;
+      // Approach a crowded target from the side, or wait outside the front line.
+      if(foe&&within(u,foe,range+1)&&(!plan.attack||passing)){
+        const angle=Math.atan2(u.y-foe.y,u.x-foe.x),walls=this.walls(u);
+        for(let i=0;i<36;i++){
+          const a=angle+Math.ceil(i/2)*(i%2?1:-1)*Math.PI/18;
+          const p={x:foe.x+range*Math.cos(a),y:foe.y+range*Math.sin(a)};
+          if(!this.free(p.x,p.y,u))continue;
+          if(passing&&distance(p,u)<EPS)continue;
+          const route=this.path(u,p,0,walls);
+          if(route)return {route,target:foe};
+        }
+        if(!passing)return {blocked:true};
+      }else if(!passing||plan.route?.length)return plan;
+      const walls=this.walls(u);
+      const route=this.nearby(u,u,walls);
+      return route?{route,spacing:true}:{blocked:true};
+    }
+    intent(u){
       const c=cards[u.id],foes=this.units.filter(v=>v.s!==u.s&&v.hp>0);
       const move=u.order&&!u.order.target?u.order:null;
       if(u.id===4&&!move&&!(u.order?.target?.hp>0)){
@@ -515,10 +561,22 @@ const Battle = (() => {
       const goal=move||((u.order?.target?.hp>0)?u.order.target:foes[0]);
       if(!goal)return {};
       if(move&&distance(u,goal)<EPS)return {cancel:true};
-      if(move&&!this.free(goal.x,goal.y,u))return {blocked:true};
+      if(move&&!this.free(goal.x,goal.y,u)){
+        const route=this.nearby(u,goal,this.walls(u));
+        if(route)return {route,alternate:true};
+        return {blocked:true};
+      }
       if(!move&&within(u,goal,c.range))return {attack:goal};
       const route=this.path(u,goal,move?0:c.range);
-      if(!route)return close?{attack:close}:{blocked:true};
+      if(!route){
+        if(close)return {attack:close};
+        if(!move)for(const foe of foes){
+          if(foe===goal)continue;
+          const detour=this.path(u,foe,c.range);
+          if(detour)return {route:detour,target:foe};
+        }
+        return {blocked:true};
+      }
       return {route,target:move?null:goal};
     }
     // All ready units use a single pre-damage board. Commit strikes before resolving
@@ -537,20 +595,22 @@ const Battle = (() => {
         if(u.id===0)this.hurt(u,u.hp,true);
         else this.hurt(attack,this.attackPower(u));
       }
-      for(const {u,route,cancel,blocked,target,patient} of intents){
+      for(const {u,route,cancel,blocked,target,patient,alternate} of intents){
         if(u.hp<=0)continue;
-        if(cancel||blocked){u.order=null;if(blocked){u.since=this.t;u.next=this.t+.15}continue}
+        if(cancel||blocked){if(cancel)u.order=null;if(blocked){u.since=this.t;u.next=this.t+.15}continue}
         if(!route||target?.hp===0||patient?.hp===0)continue;
         let remaining=Math.min(dt,Math.max(0,this.t-u.next))*cards[u.id].speed/MOVE_SECONDS;
         for(const point of route){
           if(remaining<=EPS)break;
           const next=toward(u,point,remaining);
-          if(!clear(u,next,this.units,u))break;
+          if(!clear(u,next,this.walls(u),u))break;
           remaining-=distance(u,next);
           Object.assign(u,next);
+          u.crossing=!this.free(u.x,u.y,u);
         }
-        if(u.order&&!u.order.target&&distance(u,u.order)<EPS)u.order=null;
+        if(u.order&&!u.order.target&&distance(u,alternate?route.at(-1):u.order)<EPS&&this.free(u.x,u.y,u))u.order=null;
       }
+      for(const u of actors)if(u.crossing&&this.free(u.x,u.y,u))u.crossing=false;
     }
     act(u){
       this.support(u);

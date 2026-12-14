@@ -244,7 +244,7 @@ function describePlan(u){
     const wait=secondsLeft(u.heal-game.t);
     return stats+(plan.route?'追従':'回復')+(wait?'（あと'+wait+'秒）':'')+' → '+name;
   }
-  const action=plan.blocked?'経路なし':plan.cancel?'移動先を確認':plan.attack?'攻撃':plan.target?'追跡':plan.route?'移動':u.guard?'防衛':'待機';
+  const action=plan.blocked?'経路を再探索中':plan.alternate?'空き位置へ移動':plan.spacing?'間隔を調整中':plan.cancel?'移動先を確認':plan.attack?'攻撃':plan.target?'追跡':plan.route?'移動':u.guard?'防衛':'待機';
   return stats+'射程'+cards[u.id].range+' · '+action+(v?' → '+name:plan.route?' → 指定地点':'');
 }
 function draw(){
@@ -307,7 +307,10 @@ function draw(){
     if(selected===u){ctx.strokeStyle='#16fdff';ctx.lineWidth=4;ctx.stroke()}
     const pose=CombatView.pose(u,plan);
     const scale=1+Math.min(.16,u.growth*.05);
+    const passing=u.crossing&&!game.free(u.x,u.y,u);
+    if(passing)ctx.globalAlpha=.68;
     sprite(ctx,base?8:gem?7:id,pose.x,pose.y+size*.08,base?cw*1.27:cw*.98*scale,ch*.84*scale,!!u.s&&!gem&&!base,!!u.s&&(gem||base));
+    if(passing)ctx.globalAlpha=1;
     CombatView.anticipation(u,plan);
     if(gem){
       ctx.beginPath();ctx.arc(x,y+size*.12,size*.216,0,Math.PI*2);
@@ -413,7 +416,7 @@ function dropSpell(e,d,spell){
     note(target?'対象がいなくなりました':spell.kind+'を指定してください');return;
   }
   if(spell.id===15){source=target;until=0;return}
-  castAt(target.x,target.y);
+  castAt(target.x,target.y,target);
 }
 function hit(e){
   const r=board.getBoundingClientRect();
@@ -432,10 +435,10 @@ function choose(i){
   if(currentSpell())mode=false;
   sync();
 }
-function castAt(x,y){
+function castAt(x,y,locked=null){
   const spell=currentSpell();
   if(!spell)return;
-  const error=game.cast(0,pick,x,y,source);
+  const error=game.cast(0,pick,x,y,source,locked);
   if(error){note(error);return}
   choose(-1);note(spell.name+' 発動');
   if(game.result!==null)panel();
@@ -488,7 +491,7 @@ function tap(e){
   }else if(u){
     const id=game.visible(u,0);
     if(u.type==='gem'&&!u.s){
-      note(cards[id].name+' · 生産'+(u.muted>game.t?'停止中':'まで'+secondsLeft(PRODUCTION-u.production)+'秒')+' · '+game.minions(0).length+'/8体');
+      note(cards[id].name+' · 生産'+(u.muted>game.t?'停止中':'まで'+secondsLeft(PRODUCTION-u.production)+'秒')+' · '+game.minions(0).length+'/'+Battle.MINION_LIMIT+'体');
       return;
     }
     note((id===null?'未偵察の晶石':id===8?'本陣':cards[id].name)+' · 残り耐久 '+u.hp);
@@ -531,7 +534,7 @@ document.addEventListener('pointerup',e=>{
   drag=null;
   if(forming){tap(e);return}
   if(!d.card&&pick<0&&d.unit?.id===MINION&&!d.unit.s){note('ミニオンは自動で進軍します');return}
-  if(d.moved&&d.unit&&d.unit===selected&&pick<0&&hit(e)===selected){
+  if(d.moved&&d.unit&&d.unit===selected&&pick<0){
     const pos=boardCell(e);
     if(pos){
       const error=game.command(selected,pos.x,pos.y);
@@ -569,7 +572,7 @@ function panel(help=false){
     '<b>デッキと引き直し</b><p>本陣のみ、マナ3で準備開始。「デッキ」で5枠を編集し、20枚ちょうど、同名3枚までで対戦準備。金枠と紫枠の比率は自由です。CPUは構築済み5種からランダムに選びます。「引き直し」は最初の使用・交換・開戦より前に1回。「全選択」「全解除」や個別タップで選び、枚数を確認して確定します。選んだ分を補充した後、戻したカードを山札に混ぜます。通常の交換も別に使えます。</p><b>開戦前の布陣</b><p>前線から始めるときはデッキ外の初期戦力があります。「布陣」で青の味方を選び、光る範囲の空き位置に移せます。モンスターは下側40％、晶石は下側30％。「完了」で通常操作へ。開始するかカードを使用すると布陣は終了します。</p>'+
     '<b>① 召喚か晶石化を選ぶ</b><p>手札を自陣の下側30％にドラッグ、またはカードと空き位置を順にタップ。同じカードを再タップで解除。手札の下に次の1枚の種類・名前・コストが出ます。</p>'+
     '<b>② マナ上限と晶石</b><p>マナ上限は3から30秒ごとに1増え、3分30秒で最大10。↑は次の上昇までの秒数です。基本は4秒で1回復。晶石1個につき回復速度＋10％、各軍4個まで（最大＋40％）。晶石化は無料で16秒に1回。魔力遮断中はその晶石の加速も停止。破壊されてもマナ上限と保有マナは減りません。</p>'+
-    '<b>晶石とミニオン</b><p>晶石の水色ゲージが20秒で満ちると、周囲にミニオンが1体出現します。攻撃1・耐久2・速度2。自動で進軍し、手動指示はできません。通常の9体とは別に各軍8体まで。満員・空き位置なしの回は見送り。移設しても進捗は維持され、遮断中は生産も停止。晶石を失っても出現済みのミニオンは残ります。</p>'+
+    '<b>混雑時の移動</b><p>味方の駒と晶石を通過できます。移動先が埋まった場合は近くの空き位置へ。敵や本陣は迂回し、道が塞がっても指示を維持します。味方のいる場所へ移動するには駒をドラッグしてください。</p><b>晶石とミニオン</b><p>晶石の水色ゲージが30秒で満ちると、周囲にミニオンが1体出現します。攻撃1・耐久1・速度2。自動で進軍し、手動指示はできません。通常の9体とは別に各軍4体まで。満員・空き位置なしの回は見送り。移設しても進捗は維持され、遮断中は生産も停止。晶石を失っても出現済みのミニオンは残ります。</p>'+
     '<b>③ 味方を動かす</b><p>味方を選び、空き位置で移動、敵で追跡攻撃。ドラッグも可能。普段は近くの敵へ自動進軍。位置を指定した移動の後も自動戦闘に戻ります。召喚は同時に9体まで。</p>'+
     '<p>全方向に連続移動します。距離1にかかる時間は6秒÷速度です。氷狼は1.2秒、岩の守護者は6秒です。</p>'+
     '<b>戦闘の見方</b><p>味方を選ぶと金色の円が射程、水色の破線が現在の経路、赤い矢印と四隅の印が攻撃対象です。経路は敵や障害物に応じて変わります。耐久の下の金色ゲージは次の行動までの準備。射程内なら満タンで攻撃します。通常攻撃は3.6秒間隔です。同時に攻撃できる相手とは相打ちも起こります。</p>'+
