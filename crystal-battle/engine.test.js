@@ -11,7 +11,7 @@ test('half speed: mana for both sides, healing and six minute timeout',()=>{
  const g=new Game();g.aiAt=999;
  assert.equal(secondsLeft(MATCH_SECONDS),360);
  for(const p of g.players)p.mana=0;
- const gem=g.add(0,'gem',2,1,7);gem.hp=8;
+ const gem=g.add(0,'gem',2,1,7);gem.hp=8;gem.muted=2;
  runSeconds(g,5);assert.equal(g.t,0);g.paused=false;
  runSeconds(g,3.95);assert.ok(g.players.every(p=>p.mana<1));
  runSeconds(g,.05);assert.ok(g.players.every(p=>p.mana===1));
@@ -34,6 +34,50 @@ test('real seconds: wolf, dragon, guardian, strike and CPU intervals',()=>{
  runSeconds(g,.05);assert.equal(v.hp,8);
  const times=[];g.cpu=()=>times.push(g.t*2);
  runSeconds(g,20);assert.deepEqual(times,[6,15,24]);
+});
+test('both armies gain capacity every 30 real seconds up to ten with no banked mana',()=>{
+ const g=new Game();g.aiAt=999;
+ assert.equal(g.capWait(),30);g.paused=false;
+ for(let c=3;c<=10;c++){
+  runSeconds(g,29.95);assert.equal(g.cap(0),c);assert.equal(g.cap(1),c);
+  assert.equal(g.capWait(),c===10?0:1);
+  runSeconds(g,.05);assert.equal(g.cap(),Math.min(c+1,10));
+  assert.ok(g.players.every(p=>p.mana===c));
+ }
+ g.paused=true;g.tick(15);assert.equal(g.t,120);
+});
+test('crystals boost mana linearly, silence and freeze overlap, destruction preserves mana',()=>{
+ for(const side of [0,1])for(let count=0;count<=4;count++){
+  const g=new Game(),p=g.players[side];g.aiAt=999;g.paused=false;p.mana=0;
+  for(let x=0;x<count;x++)g.add(side,'gem',2,x,side?2:7);
+  for(let i=0;i<240;i++)g.advanceReal(1/60);
+  assert.equal(p.mana,1+.1*count);assert.equal(g.cap(side),3);
+  if(count){
+   const gem=g.gems(side)[0];gem.muted=g.t+1.5;p.mana=0;p.freeze=g.t+1;
+   g.tick(2);assert.ok(Math.abs(p.mana-(.5+.05*count-.025))<1e-8);
+   const before=p.mana;g.hurt(gem,12);assert.equal(p.mana,before);
+   assert.equal(g.cap(side),3);assert.equal(g.manaBonus(side),.1*(count-1));
+  }
+ }
+});
+test('four crystals including starting crystals, fifth rejected without cost, space returns on break',()=>{
+ const g=new Game(true),p=g.players[0];assert.equal(p.mana,3);assert.equal(g.cap(),3);
+ prepare(g,2);assert.equal(g.place(0,3,true,0,7),'');
+ g.t=8;prepare(g,2);const before=JSON.stringify(p);
+ assert.match(g.place(0,3,true,6,7),/4/);assert.equal(JSON.stringify(p),before);
+ const a=g.at(0,7);a.muted=30;assert.match(g.place(0,3,true,6,7),/4/);
+ g.hurt(a,12);assert.equal(g.place(0,3,true,6,7),'');assert.equal(g.gems(0).length,4);
+ assert.equal(g.gems(1).length,3);
+});
+test('area spells spend on empty board edges but never off-board or without mana',()=>{
+ for(const id of [10,13,14]){
+  const g=new Game(),p=g.players[0];prepare(g,id);
+  assert.ok(g.cast(0,3,-.51,4));assert.equal(p.hand[3],id);
+  p.mana=0;assert.ok(g.cast(0,3,1,2));assert.equal(p.hand[3],id);
+  p.mana=3;assert.equal(g.cast(0,3,-.4,9.4),'');
+  assert.equal(p.hand[3],null);assert.equal(p.mana,3-cards[id].cost);
+  assert.equal(g.events.filter(e=>e.type==='spell').length,1);
+ }
 });
 test('real cooldowns and duration messages agree',()=>{
  const g=new Game(),p=g.players[0];
@@ -105,7 +149,7 @@ test('direct movement follows arbitrary angles without snapping and stops at the
 test('circular targeting excludes diagonal corners and uses moving centres',()=>{
  const g=new Game(),u=g.add(0,'unit',1,2,4),v=g.add(1,'unit',2,2.85,4.85);
  assert.ok(!g.plan(u).attack);prepare(g,10);
- assert.ok(g.cast(0,3,2,4));v.x=2.4;
+ assert.equal(g.cast(0,3,2,4),'');assert.equal(v.hp,12);v.x=2.4;prepare(g,10);g.players[0].mana=3;
  assert.equal(g.plan(u).attack,v);assert.equal(g.cast(0,3,2,4),'');assert.equal(v.hp,10);
 });
 test('targeting and generic damage effects preserve crystal secrecy',()=>{
@@ -141,7 +185,7 @@ test('lightning and fireball affect only enemy units and leave their slot empty'
  const ally=g.add(0,'unit',2,2,3),gem=g.add(1,'gem',2,2,2);
  assert.equal(g.cast(0,3,1,3),'');assert.equal(g.at(1,3),undefined);
  assert.deepEqual(p.hand,expected);assert.equal(p.mana,5);prepare(g,10);
- assert.ok(g.cast(0,3,0,9));assert.equal(g.cast(0,3,2,3),'');
+ assert.ok(g.cast(0,3,-1,9));assert.equal(g.cast(0,3,2,3),'');
  assert.deepEqual([g.at(3,3).hp,ally.hp,gem.hp,p.mana],[10,12,12,3]);
  checkDeck(p);
 });
@@ -164,7 +208,7 @@ test('gust pushes from both sides and respects boundaries, allies and obstacles'
   const a=g.add(1-s,'unit',1,2,4),b=g.add(1-s,'unit',1,3,4),friend=g.add(s,'unit',1,4,4);
   g.add(0,'gem',2,3,4+dy);prepare(g,13,s);
   assert.equal(g.cast(s,3,3,4),'');assert.deepEqual([a.y,friend.y],[4+dy*2,4]);assert.ok(Math.abs(b.y-4-dy*(1-GAP))<1e-5);
-  a.y=s?9:0;prepare(g,13,s);g.players[s].mana=3;assert.ok(g.cast(s,3,2,a.y));
+  a.y=s?9:0;prepare(g,13,s);g.players[s].mana=3;assert.equal(g.cast(s,3,2,a.y),'');assert.equal(a.y,s?9:0);
  }
 });
 test('gravity moves both sides without stacking or pulling structures',()=>{
@@ -178,9 +222,9 @@ test('relocation preserves a damaged crystal and forced detonation resolves only
  g.players[0].mana=0;g.hurt(gem,3);prepare(g,15);
  assert.ok(g.cast(0,3,2,4,gem));assert.ok(g.cast(0,3,2,6,gem));
  assert.equal(g.cast(0,3,0,7,gem),'');assert.equal(g.at(0,7),gem);assert.equal(gem.hp,9);
- assert.equal(g.cap(0),6);prepare(g,16);
+ assert.equal(g.gems(0).length,3);prepare(g,16);
  const enemy=g.add(1,'unit',2,3,7);
- assert.equal(g.cast(0,3,3,8),'');assert.equal(enemy.hp,9);assert.equal(g.cap(0),5);
+ assert.equal(g.cast(0,3,3,8),'');assert.equal(enemy.hp,9);assert.equal(g.gems(0).length,2);assert.equal(g.cap(0),3);
  g.hurt(bomb,1);assert.equal(enemy.hp,9);
 });
 test('silence hides identity and disables healing, scouting and detonation for six seconds',()=>{
@@ -255,7 +299,7 @@ test('an isolated crystal heals under attack, but lethal damage resolves before 
   gem.hp=hp;wolf.next=3;g.aiAt=99;g.paused=false;
   for(let i=0;i<60;i++)g.tick(.05);
   assert.equal(gem.hp,hp===2?0:11);
-  assert.equal(g.cap(0),hp===2?3:4);
+  assert.equal(g.cap(0),3);assert.equal(g.gems(0).length,hp===2?0:1);
   assert.equal(g.events.some(e=>e.key===gem.key&&e.type==='heal'),hp!==2);
  }
 });
@@ -325,11 +369,11 @@ test('setup, placement, mana and cooldown',()=>{
  assert.ok(g.place(0,0,false,1,6));
  assert.ok(g.place(0,2,false,1,7));
  assert.equal(g.place(0,2,true,1,7),'');
- assert.equal(g.cap(0),4);assert.equal(g.at(1,7).hp,12);
+ assert.equal(g.cap(0),3);assert.equal(g.at(1,7).hp,12);
  assert.ok(g.place(0,1,true,2,7));assert.ok(g.place(0,1,false,1,7));
  g.tick(2);assert.equal(g.t,0);g.paused=false;g.aiAt=100;
  for(let i=0;i<40;i++)g.tick(.05);
- assert.equal(p.mana,4);
+ assert.equal(p.mana,3);
  g.hurt(g.at(1,7),12);assert.equal(p.mana,3);
  assert.equal(g.place(0,1,false,2,7),'');assert.equal(p.mana,1);
  assert.ok(g.place(0,0,false,3,7));
@@ -391,31 +435,31 @@ test('both sides rotate every slot for free on the same 15s cooldown per side',(
    g.t=n*15;
    const i=n%5,expected=p.hand.slice(),used=p.hand[i];expected[i]=p.deck[0];
    assert.equal(g.exchange(s,i),'');assert.deepEqual(p.hand,expected);
-   assert.equal(p.deck.at(-1),used);checkDeck(p);assert.equal(p.mana,4);
+   assert.equal(p.deck.at(-1),used);checkDeck(p);assert.equal(p.mana,3);
    g.tick(20);assert.ok(g.exchange(s,(i+1)%5));g.t+=14.99;assert.ok(g.exchange(s,i));
   }
  }
  g.t=600;g.result=1;assert.ok(g.exchange(0,3));
 });
-test('usage leaves stable slots, draw at 12s and 24s, full hands never bank a draw',()=>{
+test('usage leaves stable slots, draw at 8s intervals, full hands never bank a draw',()=>{
  const g=new Game(true),p=g.players[0];g.aiAt=999;g.paused=false;
- runSeconds(g,12);assert.equal(g.nextDraw,12);
+ runSeconds(g,8);assert.equal(g.nextDraw,8);
  prepare(g,1,0,4);prepare(g,9,0,0);prepare(g,11,0,5);prepare(g,3,0,6);
  const victim=g.add(1,'unit',2,0,1);
  assert.equal(g.place(0,4,false,0,7),'');assert.equal(p.hand[4],null);assert.equal(p.deck.at(-1),1);
  assert.equal(g.cast(0,0,victim.x,victim.y),'');assert.equal(p.hand[0],null);assert.equal(p.deck.at(-1),9);
  assert.ok(g.exchange(0,4));checkDeck(p);
  g.paused=true;runSeconds(g,15);g.paused=false;
- runSeconds(g,11.95);assert.equal(p.hand[0],null);runSeconds(g,.05);
+ runSeconds(g,7.95);assert.equal(p.hand[0],null);runSeconds(g,.05);
  assert.equal(p.hand[0],11);assert.equal(p.hand[4],null);
- runSeconds(g,12);assert.equal(p.hand[4],3);checkDeck(p);
+ runSeconds(g,8);assert.equal(p.hand[4],3);checkDeck(p);
 });
 test('crystals use a card and an empty CPU hand waits for the same draw pulse',()=>{
  const g=new Game(),p=g.players[0],cpu=g.players[1];prepare(g,2);
  assert.equal(g.place(0,3,true,1.2,7.1),'');assert.equal(p.hand[3],null);
  for(let i=0;i<5;i++)g.spend(cpu,i);
  g.cpu();assert.ok(cpu.hand.every(v=>v===null));
- g.aiAt=999;g.paused=false;runSeconds(g,12);
+ g.aiAt=999;g.paused=false;runSeconds(g,8);
  assert.equal(cpu.hand.filter(v=>v!==null).length,1);assert.notEqual(p.hand[3],null);
  for(const side of g.players)checkDeck(side);
 });
@@ -431,7 +475,7 @@ test('formation only moves original friendly pieces to free legal tiles before p
  assert.ok(g.arrange(gem,0,6));assert.ok(g.arrange(wolf,5,6));
  assert.ok(g.arrange(wolf,1,5));assert.ok(g.arrange(wolf,-1,7));
  assert.equal(g.arrange(gem,0,7),'');assert.equal(g.arrange(wolf,0,6),'');
- assert.equal(g.at(0,7),gem);assert.equal(g.at(0,6),wolf);assert.equal(g.players[0].mana,4);
+ assert.equal(g.at(0,7),gem);assert.equal(g.at(0,6),wolf);assert.equal(g.players[0].mana,3);
  prepare(g,1,0,1);assert.ok(g.place(0,1,false,0,6));assert.ok(g.canArrange());
  g.place(0,1,false,1,7);assert.ok(g.arrange(wolf,2,6));
  const h=new Game(true);prepare(h,11);h.cast(0,3,2,6);assert.ok(!h.canArrange());
@@ -514,7 +558,7 @@ test('36 seeded CPU games have legal positions, bounded mana and finish',()=>{
       assert.ok(u.x>=0&&u.x<=6&&u.y>=0&&u.y<=9);
       for(const v of g.units)if(u.key<v.key)assert.ok(Math.hypot(u.x-v.x,u.y-v.y)>=GAP-1e-6);
     }
-    g.players.forEach((p,s)=>assert.ok(p.mana>=0&&p.mana<=g.cap(s)));
+    g.players.forEach((p,s)=>assert.ok(p.mana>=0&&p.mana<=g.cap(s)&&g.gems(s).length<=4));
    }
   }
   assert.equal(g.result,1);

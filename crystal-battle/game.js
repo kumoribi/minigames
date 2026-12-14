@@ -134,12 +134,13 @@ function sync(){
   const info=pick>=0?cards[p.hand[pick]]:null;
   if(source&&source.hp<=0){source=null;note('移設する晶石を選び直してください')}
   const spell=currentSpell(),freeze=secondsLeft(p.freeze-game.t);
-  const tip=drag?.moved&&spell?dragHelp(spell):now<until?message:forming?(held?cards[held.id].name+' → 光る範囲の空き位置へ':'青の味方か晶石を選び、空き位置へ。完了で戻る'):source?'移設先の空き位置を選択':aim?'範囲を確認して「発動」':info?(mode?'晶石化 · 耐久'+info.hp+' / ':'')+info.info:
+  const tip=drag?.moved&&spell?dragHelp(spell):now<until?message:forming?(held?cards[held.id].name+' → 光る範囲の空き位置へ':'青の味方か晶石を選び、空き位置へ。完了で戻る'):source?'移設先の空き位置を選択':aim?'範囲を確認 · 空振りでも消費':info?(mode?'晶石化 · 耐久'+info.hp+' / ':'')+info.info:
     selected?describePlan(selected):game.t===0?collection.active.name+' · カードを選び下側30％に配置':game.paused?'停止中 · 配置や指示ができます':'味方を選択して移動・防衛・攻撃';
   const cooldown=secondsLeft(p.swapAt-game.t);
   const count=p.hand.filter(id=>id!=null).length;
   const draw=count>=Battle.HAND_LIMIT?'手札満杯':'補充 '+secondsLeft(game.nextDraw-game.t)+'秒';
-  const code=[draw,count,game.canRedraw(0),game.beforeStart,cooldown,forming,game.canArrange(),p.deck[0],t,wait,cap,Math.floor(p.mana*20),game.paused,game.players[0].base.hp,game.players[1].base.hp,tip,mode,selected?.key,selected?.guard,pick,freeze,!!aim].join('|');
+  const gems=game.gems(0).length,bonus=Math.round(game.manaBonus(0)*100),growth=game.capWait();
+  const code=[gems,bonus,growth,draw,count,game.canRedraw(0),game.beforeStart,cooldown,forming,game.canArrange(),p.deck[0],t,wait,cap,Math.floor(p.mana*20),game.paused,game.players[0].base.hp,game.players[1].base.hp,tip,mode,selected?.key,selected?.guard,pick,freeze,!!aim].join('|');
   if(code===stamp)return;
   stamp=code;
   $('#editDeck').hidden=!game.beforeStart;
@@ -167,11 +168,14 @@ function sync(){
   $('#enemy').textContent=game.players[1].base.hp;$('#mine').textContent=p.base.hp;
   $('time').textContent='0'+Math.floor(t/60)+':'+String(t%60).padStart(2,'0');
   $('#count').textContent=m+'/'+cap;
+  $('#growth').textContent=growth?'↑'+growth+'秒':'MAX';
+  $('#growth').title=growth?'マナ上限上昇まであと'+growth+'秒':'マナ上限は最大です';
+  $('#income').textContent='晶石 '+gems+'/'+Battle.GEM_LIMIT+' ＋'+bonus+'%';
   $('#meter').innerHTML=Array.from({length:cap},(_,i)=>'<i class="'+(i<m?'on':i===m?'part':'')+'"></i>').join('');
   $('#meter').style.setProperty('--p',((p.mana-m)*100)+'%');
   $('#run').textContent=game.paused?(game.t?'▶ 再開':'▶ 開始'):'Ⅱ 停止';
   $('#summon').className=mode?'':'active';$('#gem').className=mode?'active':'';
-  $('#gem').textContent='晶石化'+(wait?' '+wait+'s':'');
+  $('#gem').textContent=gems>=Battle.GEM_LIMIT?'晶石満杯':'晶石化'+(wait?' '+wait+'s':'');
   $('#hint').textContent=tip;
 }
 function label(text,x,y,color,font=13){
@@ -297,16 +301,16 @@ function draw(){
 function boardCell(e){
   const r=board.getBoundingClientRect();
   if(e.clientX<r.left||e.clientX>=r.right||e.clientY<r.top||e.clientY>=r.bottom)return null;
-  return {
-    x:Math.max(0,Math.min(W-1,(e.clientX-r.left)*W/r.width-.5)),
-    y:Math.max(0,Math.min(H-1,(e.clientY-r.top)*H/r.height-.5))
-  };
+  const x=(e.clientX-r.left)*W/r.width-.5,y=(e.clientY-r.top)*H/r.height-.5;
+  if(currentSpell()?.radius)return {x,y};
+  return {x:Math.max(0,Math.min(W-1,x)),y:Math.max(0,Math.min(H-1,y))};
 }
 function dragHelp(spell){
   if(!boardCell(drag))return '盤面にドラッグ · 盤外で離すと取消';
   if(spell.id===15&&!source)return '移設する晶石を指定 → 空き位置へ';
   if(game.players[0].mana<spell.cost)return 'マナ不足 · 盤外で離すと取消';
-  if(spell.radius||spell.id===18||source||drag.lock?.hp>0)return spell.name+' · 離して発動';
+  if(spell.radius)return '離して発動 · 空振りでも消費';
+  if(spell.id===18||source||drag.lock?.hp>0)return spell.name+' · 離して発動';
   return '紫の対象に重ねてください';
 }
 // Keep the same moving target while the pointer stays still.
@@ -390,7 +394,7 @@ function tap(e){
     else castAt(u?.x??x,u?.y??y);
   }else if(pick>=0){
     const err=u?'空いている位置を選択':game.place(0,pick,mode,x,y);
-    if(err)note(err);else{pick=-1;mode=false}
+    if(err)note(err);else{pick=-1;mode=false;dirty=true}
   }else if(u?.s===0&&u.type==='unit'){
     selected=selected===u?null:u;
     if(selected)note(cards[u.id].name+' · 移動先か攻撃する敵を指定');
@@ -460,7 +464,7 @@ function abortDrag(e){
 document.addEventListener('pointercancel',abortDrag);
 window.addEventListener('blur',abortDrag);
 $('#summon').onclick=()=>{mode=false;selected=null;until=0;if(pick<0)note('カードを選んで自陣に召喚')};
-$('#gem').onclick=()=>{mode=true;selected=null;until=0;if(pick<0)note('カードを選んで自陣に晶石を配置')};
+$('#gem').onclick=()=>{if(game.gems(0).length>=Battle.GEM_LIMIT){note('晶石は同時に4個までです');return}mode=true;selected=null;until=0;if(pick<0)note('カードを選んで自陣に晶石を配置')};
 $('#run').onclick=()=>{if(game.result===null){forming=false;held=null;game.beforeStart=false;game.formationOpen=false;game.paused=!game.paused;until=0;acc=0;dirty=true;sync()}};
 $('#guard').onclick=()=>{
   if(!selected||game.result!==null)return;
@@ -475,17 +479,17 @@ function panel(help=false){
     '<h2>浮島の晶石バトル</h2><p>左上のメニューで難易度と初期配置を選べます。6分以内に赤い本陣を破壊。時間切れは本陣の残り耐久で判定します。同点は引き分けです。</p>'+
     '<b>デッキと引き直し</b><p>本陣のみ、マナ3で準備開始。「デッキ」で5枠を編集し、20枚ちょうど、同名3枚までで対戦準備。金枠と紫枠の比率は自由です。CPUは構築済み5種からランダムに選びます。「引き直し」は最初の使用・交換・開戦より前に1回。「全選択」「全解除」や個別タップで選び、枚数を確認して確定します。選んだ分を補充した後、戻したカードを山札に混ぜます。通常の交換も別に使えます。</p><b>開戦前の布陣</b><p>前線から始めるときはデッキ外の初期戦力があります。「布陣」で青の味方を選び、光る範囲の空き位置に移せます。モンスターは下側40％、晶石は下側30％。「完了」で通常操作へ。開始するかカードを使用すると布陣は終了します。</p>'+
     '<b>① 召喚か晶石化を選ぶ</b><p>手札を自陣の下側30％にドラッグ、またはカードと空き位置を順にタップ。同じカードを再タップで解除。手札の下に次の1枚の種類・名前・コストが出ます。</p>'+
-    '<b>② 晶石で上限を増やす</b><p>マナは4秒で1回復。晶石化は無料で16秒に1回。上限は3から最大10。破壊されると上限が1下がり、超過分も失います。</p>'+
+    '<b>② マナ上限と晶石</b><p>マナ上限は3から30秒ごとに1増え、3分30秒で最大10。↑は次の上昇までの秒数です。基本は4秒で1回復。晶石1個につき回復速度＋10％、各軍4個まで（最大＋40％）。晶石化は無料で16秒に1回。魔力遮断中はその晶石の加速も停止。破壊されてもマナ上限と保有マナは減りません。</p>'+
     '<b>③ 味方を動かす</b><p>味方を選び、空き位置で移動、敵で追跡攻撃。ドラッグも可能。普段は近くの敵へ自動進軍。位置を指定した移動の後も自動戦闘に戻ります。召喚は同時に9体まで。</p>'+
     '<p>全方向に連続移動します。距離1にかかる時間は6秒÷速度です。氷狼は1.2秒、岩の守護者は6秒です。</p>'+
     '<b>戦闘の見方</b><p>味方を選ぶと金色の円が射程、水色の破線が現在の経路、赤い矢印と四隅の印が攻撃対象です。経路は敵や障害物に応じて変わります。耐久の下の金色ゲージは次の行動までの準備。射程内なら満タンで攻撃します。通常攻撃は3.6秒間隔です。同時に攻撃できる相手とは相打ちも起こります。</p>'+
     '<b>④ 緑の範囲で回復・防衛</b><p>味方を選ぶと回復範囲が緑に光ります。晶石から半径2、本陣から半径1以内の味方モンスター全員が6秒ごとに耐久＋1。晶石自身も攻撃中を含め6秒ごとに耐久＋1。範囲が重なっても1回です。魔力遮断中は自己回復が止まり、本陣は回復しません。若葉の精は半径2以内で耐久割合が最も低い味方モンスターか晶石1体を即座に2回復します。自身と本陣は対象外。成功後のみ12秒待ちます。自動行動では負傷した味方を追い、対象がいなければ攻撃します。手動指示を優先し、防衛中と晶石化中は追従しません。</p>'+
     '<p>味方を選んで「防衛」を押すと追跡をやめ、射程内の敵を迎撃します。「守」の味方に移動先を指示すると到着後に防衛します。「解除」か敵への攻撃指示で防衛を終了します。</p>'+
     '<b>⑤ 正体を見破る</b><p>晶石は動けず通常攻撃もしません。元の耐久と特性は維持。偵察か固有特性の発動で正体が判明します。共通の範囲回復では正体は分かりません。</p>'+
-    '<b>⑥ 魔法を使う</b><p>紫枠が魔法、金枠がモンスターです。魔法は晶石化できません。手札から盤面へドラッグし、離すと即発動。盤外で離すと取消。単体は緑の円が対象を追い、範囲は橙色が効果範囲です。移設はカードを選んで自分の晶石を空き位置へドラッグ。前借りは盤面のどこでも使えます。タップ操作では単体は対象を指定、範囲は着弾点を選んで「発動」。移設は晶石と移設先を順に指定し、前借りは「発動」で確定します。</p>'+
+    '<b>⑥ 魔法を使う</b><p>紫枠が魔法、金枠がモンスターです。魔法は晶石化できません。手札から盤面へドラッグし、離すと即発動。盤外で離すと取消。単体は緑の円が対象を追い、範囲は橙色が効果範囲です。火球・突風・引力は盤面の好きな地点で発動でき、空振りでもカードとマナを消費します。移設はカードを選んで自分の晶石を空き位置へドラッグ。前借りは盤面のどこでも使えます。タップ操作では単体は対象を指定、範囲は着弾点を選んで「発動」。移設は晶石と移設先を順に指定し、前借りは「発動」で確定します。</p>'+
     '<p>「盾」は防護、「封」は遮断の残り秒数。同じ効果は時間のみ更新。魔法で直接本陣を攻撃することはできません。突風・引力は障害物の手前で止まります。停止中も魔法を使えます。</p>'+
-    '<b>⑦ 手札の補充と交換</b><p>自分のデッキ20枚を混ぜて5枚引きます。すべて魔法やすべてモンスターになることもあります。召喚・晶石化・魔法で使ったカードは山札の下に戻ります。両軍とも開戦から12秒ごとに左の空きから1枚補充。上限5枚ならその回は見送り、繰り越しません。「交換」は選んだ1枚をすぐに入れ替えます。全枠共通で、無料で開戦前から使え、再使用は試合時間で30秒後です。</p>'+
-    '<b>耐久1の晶石に注意</b><p>爆裂・黄金・分裂の3種類。黄金は破壊後のマナ上限まで回復。分裂は召喚上限9体まで。魔力遮断中はどの晶石も破壊時の特性が働きません。</p>'+
+    '<b>⑦ 手札の補充と交換</b><p>自分のデッキ20枚を混ぜて5枚引きます。すべて魔法やすべてモンスターになることもあります。召喚・晶石化・魔法で使ったカードは山札の下に戻ります。両軍とも開戦から8秒ごとに左の空きから1枚補充。上限5枚ならその回は見送り、繰り越しません。「交換」は選んだ1枚をすぐに入れ替えます。全枠共通で、無料で開戦前から使え、再使用は試合時間で30秒後です。</p>'+
+    '<b>耐久1の晶石に注意</b><p>爆裂・黄金・分裂の3種類。黄金は破壊時にマナ＋2（上限まで）。分裂は召喚上限9体まで。魔力遮断中はどの晶石も破壊時の特性が働きません。</p>'+
     '<b>左上はコスト、下は ⚔攻撃 ♥耐久 »速度</b>'+cards.map(c=>'<p>'+c.name+'（'+(c.id===21?'分裂専用':c.cost)+'） '+c.info+'</p>').join('')+
     '<p>停止中も配置・指示ができます。別タブに移ると停止します。デッキと編集中の内容はこのブラウザに自動保存します。対戦は保存されず、再読み込みで本陣から準備し直します。</p>':
     '<h2>'+ (end?['勝利！','敗北','引き分け'][game.result]:'浮島の晶石バトル')+'</h2>'+

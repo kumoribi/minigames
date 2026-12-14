@@ -1,7 +1,8 @@
 'use strict';
 const Battle = (() => {
   // All rules share one simulation clock. Only the frame loop and UI convert seconds.
-  const RATE=0.5, MATCH_SECONDS=180, DRAW_SECONDS=6, HAND_LIMIT=5;
+  const RATE=0.5, MATCH_SECONDS=180, DRAW_SECONDS=4, HAND_LIMIT=5;
+  const CAP_STEP=15, CAP_MAX=10, GEM_LIMIT=4, GEM_BONUS=.1;
   const secondsLeft=duration=>Math.max(0,Math.ceil(duration/RATE-1e-8));
   const MOVE_SECONDS=3, RECOVERY_SECONDS=3, LEAF_SECONDS=6, LEAF_RANGE=2;
   // name, attack, health, speed, mana, base attack range, rules
@@ -23,7 +24,7 @@ const Battle = (() => {
     ['引力',2,'範囲','半径2以内の敵味方を中心へ最大距離2だけ引く',2],
     ['晶石移設',0,'自晶石','自分の晶石を選び、自陣の空き位置へ移す'],
     ['強制起動',0,'自晶石','自分の晶石を破壊し、破壊時特性を発動'],
-    ['魔力遮断',1,'敵晶石','敵晶石の回復と特性を12秒停止'],
+    ['魔力遮断',1,'敵晶石','敵晶石の回復・マナ加速・特性を12秒停止'],
     ['魔力の前借り',0,'マナ','マナ＋3（上限まで）。自然回復を16秒停止']
   ].map(([name,cost,kind,info,radius=0],i)=>({id:9+i,name,cost,kind,info,radius,spell:true}));
   // IDs 7 and 8 are reserved for the crystal and stronghold sprites.
@@ -83,7 +84,7 @@ const Battle = (() => {
       this.units=[]; this.serial=0; this.events=[]; this.aiAt=[5,3,1.5][level];
       this.nextPulse=RECOVERY_SECONDS;this.nextDraw=DRAW_SECONDS;
       this.players=[0,1].map(side=>({
-        mana:open?4:3,ready:0,freeze:0,swapAt:0,hand:[],deck:side?[]:deck.slice(),redraw:true,
+        mana:3,ready:0,freeze:0,swapAt:0,hand:[],deck:side?[]:deck.slice(),redraw:true,
         base:this.add(side,'base',8,3,side?0:9)
       }));
       for(const p of this.players){
@@ -176,7 +177,24 @@ const Battle = (() => {
       }
       return hit;
     }
-    cap(s){return 3+this.units.filter(u=>u.s===s&&u.type==='gem'&&u.hp>0).length}
+    cap(side,time=this.t){return Math.min(CAP_MAX,3+Math.floor(time/CAP_STEP))}
+    capWait(){return this.cap()===CAP_MAX?0:secondsLeft((this.cap()-2)*CAP_STEP-this.t)}
+    gems(s){return this.units.filter(u=>u.s===s&&u.type==='gem'&&u.hp>0)}
+    manaBonus(s){return this.gems(s).filter(u=>u.muted<=this.t).length*GEM_BONUS}
+    regenerate(s,start){
+      const p=this.players[s],gems=this.gems(s);
+      // Only accrue under the cap in force during each interval. Full mana
+      // before a cap increase does not bank recovery for the new slot.
+      let from=Math.max(start,p.freeze);
+      while(from<this.t){
+        const cap=this.cap(s,from);
+        const end=cap===CAP_MAX?this.t:Math.min(this.t,(cap-2)*CAP_STEP);
+        let active=end-from;
+        for(const u of gems)active+=GEM_BONUS*Math.max(0,end-Math.max(from,u.muted));
+        p.mana=Math.min(cap,Math.round((p.mana+active/2)*1.2e9)/1.2e9);
+        from=end;
+      }
+    }
     visible(u,s){return u.s===s||u.known?u.id:null}
     emit(type,u,value='',from=null){
       // Generic crystal effects carry no hidden card ID.
@@ -191,15 +209,15 @@ const Battle = (() => {
       if(c.spell)return '魔法は召喚・晶石化できません';
       if(!inside(x,y)||!home(s,y))return '自陣の色付き範囲に配置できます';
       if(!this.free(x,y))return '空いている位置を選択';
-      if(gem&&this.cap(s)>=10)return 'マナ上限は最大10です';
+      if(gem&&this.gems(s).length>=GEM_LIMIT)return '晶石は同時に4個までです';
       if(gem&&p.ready>this.t)return '晶石化まであと'+secondsLeft(p.ready-this.t)+'秒';
-      if(!gem&&Math.floor(p.mana+1e-8)<c.cost)return this.cap(s)<c.cost?'先に晶石化で上限を増やしてください':'マナが'+(c.cost-Math.floor(p.mana))+'不足しています';
+      if(!gem&&Math.floor(p.mana+1e-8)<c.cost)return this.cap(s)<c.cost?'マナ上限が'+c.cost+'になるまであと'+secondsLeft((c.cost-3)*CAP_STEP-this.t)+'秒':'マナが'+(c.cost-Math.floor(p.mana))+'不足しています';
       if(!gem&&this.units.filter(u=>u.s===s&&u.type==='unit').length>=9)return '召喚は同時に9体まで';
       this.formationOpen=false;
       const u=this.add(s,gem?'gem':'unit',id,x,y);
       if(gem)p.ready=this.t+8;else p.mana=Math.max(0,p.mana-c.cost);
       this.spend(p,i);
-      this.emit('spawn',u,gem?'上限＋1':'召喚'); return '';
+      this.emit('spawn',u,gem?'回復速度＋10％':'召喚'); return '';
     }
     validTarget(s,id,u){
       if(!u||u.hp<=0)return false;
@@ -217,6 +235,7 @@ const Battle = (() => {
       for(const u of units){
         const body=occupied.find(v=>v.u===u);
         const end=wind?{x:u.x,y:clamp(u.y+dy*2,H-1)}:toward(u,center,2);
+        end.x=clamp(end.x,W-1);end.y=clamp(end.y,H-1);
         let lo=0,hi=distance(u,end);
         if(clear(u,end,occupied,body))lo=hi;
         else for(let i=0;i<20;i++){
@@ -235,16 +254,13 @@ const Battle = (() => {
       if(this.result!==null)return '対戦は終了しました';
       if(!c?.spell)return '魔法を選択してください';
       if(p.mana<c.cost)return 'マナが'+(c.cost-Math.floor(p.mana))+'不足しています';
-      if(id!==18&&!inside(x,y))return '盤面を選択してください';
+      const onField=c.radius?Number.isFinite(x)&&Number.isFinite(y)&&x>=-.5&&x<W-.5&&y>=-.5&&y<H-.5:inside(x,y);
+      if(id!==18&&!onField)return '盤面を選択してください';
       const target=this.at(x,y);
       let moves=[],victims=[];
       if(c.radius){
         victims=this.units.filter(u=>u.hp>0&&u.type==='unit'&&(id===14||u.s!==s)&&within(u,cell,c.radius));
-        if(!victims.length)return '範囲内に対象がいません';
-        if(id!==10){
-          moves=this.displacement(s,id,cell,victims);
-          if(!moves.length)return '移動できる対象がいません';
-        }
+        if(id!==10)moves=this.displacement(s,id,cell,victims);
       }else if(id===18){
         if(p.freeze>this.t)return '前借り中です';
         if(p.mana>=this.cap(s))return 'マナが満タンです';
@@ -325,7 +341,7 @@ const Battle = (() => {
       if(u.hp)return;
       if(u.type==='unit')this.emit('defeat',u);
       if(u.type==='gem'){
-        const p=this.players[u.s];p.mana=Math.min(p.mana,this.cap(u.s));this.emit('break',u,'上限−1');
+        this.emit('break',u,'晶石破壊');
       }
       if(u.muted>this.t)return;
       if(u.id===19){
@@ -518,7 +534,9 @@ const Battle = (() => {
         else if(cards[p.deck[0]].spell)this.exchange(1,p.hand.indexOf(available.reduce((a,b)=>cards[a].cost>cards[b].cost?a:b)));
       }
       const monsters=p.hand.filter(id=>id!=null&&!cards[id].spell);
-      const gem=(cap<6||monsters.every(id=>cards[id].cost>cap))&&this.t>=p.ready;
+      const count=this.gems(1).length;
+      const gem=count<GEM_LIMIT&&this.t>=p.ready&&
+        (count<2||monsters.every(id=>cards[id].cost>cap)||monsters.length>=3);
       if(this.level===2){
         // Use only revealed identities. Ranged units can safely prioritize a known trap.
         for(const u of this.units.filter(v=>v.s===1&&v.type==='unit'&&!v.order&&!v.guard)){
@@ -544,6 +562,7 @@ const Battle = (() => {
     tick(dt){
       if(this.paused||this.result!==null)return;
       this.beforeStart=false;
+      const start=this.t;
       this.t=Math.round((this.t+dt)*3e9)/3e9;
       // Skipped draws expire even when both hands are full. Never shift a held card.
       while(this.nextDraw<=this.t+1e-8){
@@ -554,10 +573,8 @@ const Battle = (() => {
         }
         this.nextDraw+=DRAW_SECONDS;
       }
-      this.players.forEach((p,s)=>{
-        const active=Math.max(0,Math.min(dt,this.t-p.freeze));
-        p.mana=Math.min(this.cap(s),Math.round((p.mana+active/2)*1e6)/1e6);
-      });
+      this.regenerate(0,start);
+      this.regenerate(1,start);
       if(this.t+1e-8>=this.aiAt){this.cpu();this.aiAt=this.t+[7,4.5,2.6][this.level]}
       if(this.result!==null)return;
       const actors=this.units.filter(u=>u.hp>0&&u.type!=='base').sort((a,b)=>a.key-b.key);
@@ -576,6 +593,6 @@ const Battle = (() => {
       if(!a||!b||this.t>=MATCH_SECONDS){this.result=a===b?2:a>b?0:1;this.paused=true}
     }
   }
-  return {Game,cards,spells,W,H,home,pool,presets,validDeck,MATCH_SECONDS,secondsLeft,LEAF_RANGE,GAP,HAND_LIMIT};
+  return {Game,cards,spells,W,H,home,pool,presets,validDeck,MATCH_SECONDS,secondsLeft,LEAF_RANGE,GAP,HAND_LIMIT,GEM_LIMIT};
 })();
 if(typeof module!=='undefined')module.exports=Battle;

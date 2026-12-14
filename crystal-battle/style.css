@@ -14,6 +14,14 @@ header button{font-size:20px;border:none;background:none}
 #board{position:absolute;inset:0;margin:auto;width:min(100cqw,70cqh);height:min(100cqh,142.85714cqw);background:#869e59 url(field.webp) center/100% 100%;touch-action:none}
 footer{border-top:2px solid #e3bc77;background:linear-gradient(#0c213e,#060f22);padding:4px 6px 7px}
 .bar{gap:10px}
+.manaStack,.capStack{display:grid;gap:2px;text-align:center;min-width:0}
+.manaStack{flex:1;grid-template-columns:minmax(0,1fr)}
+.capStack{min-width:38px}
+#income,#growth{white-space:nowrap;color:#a1e5ff;font-size:11px;line-height:14px;font-variant-numeric:tabular-nums}
+#growth{color:#ffe2a3}
+.bar:has(#arrange:not([hidden])){gap:3px}
+.bar:has(#arrange:not([hidden])) #run{padding:0 5px}
+.bar:has(#arrange:not([hidden])) #income{font-size:10px}
 #meter{display:flex;flex:1;gap:3px;transform:skewX(-16deg);margin-left:6px}
 #meter i{height:17px;flex:1;border:1px solid #6788a9;border-radius:3px;background:#18294a}
 #meter i.on{background:linear-gradient(#028aff,#58ffff,#0179ff);border-color:#adffff;box-shadow:0 0 8px #00b7ff}
@@ -64,7 +72,7 @@ option{background:#142844}
  header{height:44px}.actions{margin:1px 0 4px}.card canvas{height:7.5dvh}footer{padding:2px 4px 4px}main{width:100vw;max-width:440px}
 }
 @media(orientation:landscape) and (max-height:740px){
- main{width:min(100vw,145dvh);display:grid;grid-template-columns:53% 47%;grid-template-rows:44px 1fr}
+ main{width:min(100vw,max(155dvh,calc(70dvh + 298px)));display:grid;grid-template-columns:clamp(35%,calc(100% - 318px),45%) 1fr;grid-template-rows:44px 1fr}
  header{grid-column:1/3}footer{border:none;display:flex;flex-direction:column;justify-content:center}
  .card canvas{height:clamp(38px,20dvh,92px)}#hint{font-size:11px}.actions button{padding:0 4px}
 }
