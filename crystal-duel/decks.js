@@ -20,7 +20,9 @@ const Decks=(()=>{
   const image=id=>'<canvas data-art="'+id+'" width="120" height="120"></canvas>';
   function repaint(){
     for(const canvas of document.querySelectorAll('canvas[data-art]')){
+      if(canvas.dataset.done)continue;
       const id=+canvas.dataset.art,c=canvas.getContext('2d');
+      if(art.naturalWidth&&magicArt.naturalWidth)canvas.dataset.done='1';
       c.clearRect(0,0,120,120);
       if(id===8||!cards[id].spell){sprite(c,id,60,60,116,112);continue}
       spellArt(c,id,120);
@@ -28,6 +30,11 @@ const Decks=(()=>{
   }
   function message(text){
     $('#deckHint').textContent=(persistent?'':'保存不可 · この画面のみ。')+text;
+  }
+  function tactic(d){
+    const signature=ids=>ids.slice().sort((a,b)=>a-b).join(',');
+    const sig=signature(d.ids);
+    return presets.find(p=>signature(p.ids)===sig)?.tip;
   }
   function stats(){
     const {ids}=current(),n=ids.length,m=ids.filter(id=>!cards[id].spell).length;
@@ -39,14 +46,23 @@ const Decks=(()=>{
     $('#applyDeck').disabled=!validDeck(ids);
     $('#applyDeck').textContent=n===40?'このデッキで対戦準備':'あと '+(40-n)+' 枚で完成';
     message(m<5?'モンスターが少なく、召喚・晶石化が難しくなります。':n===40?'− で減らし、絵か ＋ で追加 · 名前で詳細 · 自動保存':'絵か ＋ で追加 · 同名4枚まで · 自動保存');
+    $('#tactic').textContent=tactic(current())||'自由構築 · 名前で効果を確認、＋と−で枚数を変更';
+    const query=$('#search').value.trim().normalize('NFKC').toLowerCase().split(/\s+/);
+    const cost=$('#byCost').value;
+    let hits=0;
     for(const row of $('#catalog').children){
       const id=+row.dataset.id,k=count(id);
       row.querySelector('output').textContent=k;
       row.querySelector('.minus').disabled=!k;
       row.querySelector('.plus').disabled=k===4||n===40;
       row.classList.toggle('included',k>0);
-      row.hidden=filter===1?!!cards[id].spell:filter===2?!cards[id].spell:filter===3&&!k;
+      const c=cards[id],text=[c.name,c.kind,c.info].join(' ').normalize('NFKC').toLowerCase();
+      const mismatch=filter===1?!!c.spell:filter===2?!c.spell:filter===3&&!k;
+      row.hidden=mismatch||(cost!==''&&c.cost!==Number(cost))||!query.every(q=>text.includes(q));
+      if(!row.hidden)hits++;
     }
+    $('#matches').textContent=hits+'種';
+    $('#catalog').classList.toggle('noHits',hits===0);
   }
   function selectSlot(index){
     book.index=index;
@@ -116,6 +132,7 @@ const Decks=(()=>{
       for(const btn of $('#filters').children)btn.setAttribute('aria-pressed',btn===b);
       $('#catalog').scrollTop=0;stats();
     });
+    $('#search').value='';$('#byCost').value='';
     selectSlot(book.index);$('#filters').firstChild.click();
     repaint();$('#builder').showModal();
   }
@@ -154,6 +171,8 @@ const Decks=(()=>{
   }
   function bind(data){
     book=data;
+    for(let i=0;i<=6;i++)$('#byCost').add(new Option('◆ '+i,i));
+    $('#search').oninput=$('#byCost').onchange=()=>{$('#catalog').scrollTop=0;stats()};
     $('#editDeck').onclick=build;
     $('#redraw').onclick=redraw;
     $('#slots').onchange=e=>{selectSlot(+e.target.value);save();stats()};
@@ -166,5 +185,5 @@ const Decks=(()=>{
       note(book.active.name+' で準備しました'+(persistent?'':'（保存不可）'));
     };
   }
-  return {bind,load,repaint};
+  return {bind,load,repaint,tactic};
 })();

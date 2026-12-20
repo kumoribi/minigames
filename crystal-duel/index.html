@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>晶石戦記 ｜ 浮島の決闘</title>
-<link rel="stylesheet" href="style.css?v=98">
+<link rel="stylesheet" href="style.css?v=99">
 </head>
 <body>
 <main>
@@ -24,7 +24,8 @@
 <dialog id="builder" aria-label="デッキ構築">
 <div class="buildTop">
 <div class="line"><select id="slots" aria-label="保存枠"></select><button id="manage">管理</button><button id="exitDeck" aria-label="閉じる">×</button></div>
-<div id="summary"></div><div id="curve" aria-label="コスト別の枚数"></div>
+<div id="tactic"></div><div id="summary"></div><div id="curve" aria-label="コスト別の枚数"></div>
+<div class="line searchRow"><input id="search" type="search" autocomplete="off" placeholder="カード名・効果を検索" aria-label="カード名・効果を検索"><select id="byCost" aria-label="マナで絞り込み"><option value="">全コスト</option></select><span id="matches" aria-live="polite"></span></div>
 <div id="filters" class="line"><button>全種類</button><button>モンスター</button><button>魔法</button><button>採用中</button></div>
 </div>
 <div id="catalog"></div>
@@ -42,7 +43,7 @@
   <div id="drawActions"><button id="keepHand">戻る</button><button id="confirmDraw"></button></div>
 </dialog>
 <dialog id="panel"><div id="content"></div><button id="close">閉じる</button></dialog>
-<script src="engine.js?v=98"></script><script src="../crystal-battle/effects.js?v=96"></script><script src="decks.js?v=98"></script><script src="game.js?v=98"></script>
+<script src="expansion.js?v=99"></script><script src="engine.js?v=99"></script><script src="../crystal-battle/effects.js?v=96"></script><script src="decks.js?v=99"></script><script src="game.js?v=99"></script>
 <script>
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && document.querySelector('script[src^="decks.js"]')) {
   navigator.serviceWorker.register('../service-worker.js', {updateViaCache:'none'})

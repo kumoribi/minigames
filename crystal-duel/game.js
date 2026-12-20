@@ -24,7 +24,8 @@ function spellArt(c,id,side){
     return;
   }
   c.save();c.scale(side/200,side/200);
-  const [light,mid,dark]=id===GROW?['#fff48a','#ee7915','#53162a']:
+  const hue=(id*47)%360;
+  const [light,mid,dark]=cards[id]?.glyph?['hsl('+hue+' 100% 90%)','hsl('+hue+' 72% 49%)','hsl('+hue+' 69% 16%)']:id===GROW?['#fff48a','#ee7915','#53162a']:
     id===COLLAPSE?['#fff8b4','#e64d1c','#270d36']:
     id===BLACK?['#91faff','#4b35a0','#08041a']:
     id===RED?['#fff2a8','#dd233b','#430827']:
@@ -47,10 +48,10 @@ function spellArt(c,id,side){
   }
   c.restore();c.shadowBlur=side*.045;c.shadowColor=light;
   if(id>=COUNTER){
-    const glyph={ [COUNTER]:'✕',[TAX]:'⚖',[BLINK]:'➤',[RESCUE]:'↶',[BIND]:'⌛',[REVIVE]:'✧',[RECLAIM]:'↟',[EXILE]:'⊘',[RECYCLE]:'⟳',[RAISE]:'♜',[MILL]:'≋',[SPRING]:'♢' }[id];
+    const glyph=cards[id]?.glyph||{ [COUNTER]:'✕',[TAX]:'⚖',[BLINK]:'➤',[RESCUE]:'↶',[BIND]:'⌛',[REVIVE]:'✧',[RECLAIM]:'↟',[EXILE]:'⊘',[RECYCLE]:'⟳',[RAISE]:'♜',[MILL]:'≋',[SPRING]:'♢' }[id];
     dot(100,100,72,dark);dot(100,100,62,light);dot(100,100,57,dark);
     c.fillStyle=light;c.textAlign='center';c.textBaseline='middle';
-    c.font='bold 74px system-ui';c.fillText(glyph,100,98);
+    c.font='bold 74px "Segoe UI Symbol",system-ui';c.fillText(glyph,100,98,99);
   }else if(id===COLLAPSE){
     shape('M0 91L65 107L87 62L102 96L177 12L127 103L200 77L135 126L167 168L103 137L52 190L70 131Z',light);
     c.shadowBlur=0;
@@ -95,8 +96,42 @@ function spellArt(c,id,side){
   }
   c.restore();
 }
+const crests=new Map();
+const hues=[104,350,174,238,207,112,41,175,205,91,186,212,54,49,18,199,3,42,274,228,264,325,242,288,264,239,51,36,313,234,126,17,8,202,189,112,88,44,356];
+function crest(id){
+  if(crests.has(id))return crests.get(id);
+  const card=cards[id],cv=document.createElement('canvas');
+  cv.width=cv.height=180;
+  const c=cv.getContext('2d'),hue=hues[id-43];
+  c.save();
+  c.filter='hue-rotate('+(hue-[16,205,92,30,84,19,14][card.form])+'deg) saturate(1.35)';
+  sprite(c,card.form,90,94,173,159);
+  c.restore();
+  if(id===43){
+    c.save();c.translate(53,49);
+    for(const angle of [-.52,.25]){
+      c.rotate(angle);c.fillStyle='#fcf3cd';c.beginPath();c.ellipse(0,-12,10,30,0,0,Math.PI*2);
+      c.fill();c.lineWidth=3;c.strokeStyle='#684832';c.stroke();
+      c.fillStyle='#f39186';c.beginPath();c.ellipse(0,-11,5,22,0,0,Math.PI*2);c.fill();c.rotate(-angle);c.translate(18,0);
+    }
+    c.restore();
+  }
+  c.translate(140,131);c.rotate(Math.PI/4);
+  c.fillStyle='hsl('+hue+' 67% 23%)';c.strokeStyle='#322533';c.lineWidth=9;
+  c.beginPath();c.roundRect(-23,-23,46,46,7);c.stroke();c.fill();
+  c.lineWidth=4;c.strokeStyle='#ffe7aa';c.stroke();
+  c.rotate(-Math.PI/4);c.textAlign='center';c.textBaseline='middle';c.fillStyle='#fff7d5';
+  c.font='bold 31px system-ui';c.fillText(card.name[0],0,-1);
+  crests.set(id,cv);return cv;
+}
+for(const c of CrystalExpansion.units)palette[c.id]='hsl('+hues[c.id-43]+' 60% 44%)';
 function sprite(c,i,x,y,width,height,flip=false,red=false){
   if(!art.naturalWidth)return;
+  if(cards[i]?.form!=null){
+    const len=Math.min(width,height);
+    c.save();c.translate(x,y);if(flip)c.scale(-1,1);
+    c.drawImage(crest(i),-len/2,-len/2,len,len);c.restore();return;
+  }
   if(i===MINION){
     c.save();c.translate(x,y);c.scale(width/40,height/40);
     c.fillStyle=flip?'#fa6657':'#21baff';c.strokeStyle='#18264b';c.lineWidth=2;
@@ -204,6 +239,7 @@ function spellTarget(e){
   const c=cards[e.id];
   if(c.radius)return '指定範囲 · 半径'+c.radius;
   if(c.limit)return '墓地 · '+e.chosen.length+'枚';
+  if(c.global)return ({111:'自分の手札',112:'自分の山札',113:'自分の本陣',114:'敵の山札',115:'味方の小型部隊',116:'敵の飛行部隊',120:'墓地と山札'})[e.id];
   if(e.id===MILL)return '相手の山札';
   if(e.id===COLLAPSE)return '両軍の全ユニット';
   return c.kind;
@@ -250,13 +286,13 @@ function start(){
 }
 function dashboard(c){
   const title=c?.name||collection.active.name;
-  const key=[title,c?.id,game.beforeStart,game.paused,game.history[0]?.text,game.history[0]?.time,game.history.length].join('|');
+  const key=[title,c?.id,selected?.hp,selected?.growth,selected?.weakened,selected?.max,game.beforeStart,game.paused,game.history[0]?.text,game.history[0]?.time,game.history.length].join('|');
   if(key===dashboard.key)return;
   dashboard.key=key;
-  $('#phase').textContent=c?(c.spell?'魔法  /  詠唱 '+c.seconds+'秒':'攻撃 '+c.atk+'　耐久 '+c.hp+'　速度 '+c.speed):
+  $('#phase').textContent=c?(c.spell?'魔法  /  詠唱 '+c.seconds+'秒':'攻撃 '+(selected?game.attackPower(selected):c.atk)+'　耐久 '+(selected?selected.hp+'/'+selected.max:c.hp)+'　速度 '+c.speed):
     game.beforeStart?'開戦準備  /  40 CARDS':game.paused?'一時停止':'交戦中';
   $('#unitName').textContent=title;
-  $('#unitInfo').textContent=c?.info||(game.beforeStart?'手札を整え、下側の自陣に召喚。準備ができたら「開始」を押してください。':'駒を敵に重ねて攻撃、味方に重ねて護衛。待機中の部隊は「進撃」で前線へ。');
+  $('#unitInfo').textContent=c?.info||(game.beforeStart?(Decks.tactic(collection.active)||'手札を整え、下側の自陣に召喚。準備ができたら「開始」を押してください。'):'駒を敵に重ねて攻撃、味方に重ねて護衛。待機中の部隊は「進撃」で前線へ。');
   const artId=c?.id??8;
   $('#portrait').innerHTML='<canvas data-art="'+artId+'" width="120" height="120"></canvas>';
   Decks.repaint();
@@ -372,7 +408,7 @@ function label(text,x,y,color,font=13){
   ctx.lineWidth=3;ctx.strokeStyle='#071327';ctx.strokeText(text,x,y);ctx.fillStyle=color;ctx.fillText(text,x,y);
 }
 function describePlan(u){
-  const stats=u.growth?'攻'+game.attackPower(u)+' 耐'+u.hp+'/'+u.max+' · ':'';
+  const stats=u.growth||u.weakened||u.max!==cards[u.id].hp?'攻'+game.attackPower(u)+' 耐'+u.hp+'/'+u.max+' · ':'';
   if(u.windup)return '攻撃準備 · '+secondsLeft(u.next-game.t)+'秒';
   if(u.next>game.t)return '疲労中 · '+secondsLeft(u.next-game.t)+'秒';
   if(u.sleep>game.t)return '召喚酔い · 迎撃のみ';
@@ -404,6 +440,9 @@ function draw(){
     if(cards[e.id].radius)mark(e,cards[e.id].radius);
     else if(e.target?.hp>0)mark(e.target,.55);
     else if(e.source)mark(e,.45);
+    else if(e.id===115||e.id===116){
+      for(const u of visible)if(u.type==='unit'&&(e.id===115?u.s===e.s&&[MINION,21].includes(u.id):u.s!==e.s&&Battle.flying(u)))mark(u,.49);
+    }
     else if(e.id===COLLAPSE||e.id===13){
       for(const u of visible)if(u.type==='unit'&&(e.id===COLLAPSE||e.s!==u.s))mark(u,.49);
     }
@@ -509,7 +548,8 @@ function draw(){
     if(!base)label(u.hp,x+len*.39,yy+4,'white',Math.max(11,size*.23));
     if(u.hidden)label('潜',x-size*.28,y+size*.26,'#e3afff',11);
     if(u.spring)label('泉',x-size*.32,y-size*.12,'#acfff8',12);
-    if(u.growth)label('↑',x-size*.32,y-size*.13,'#fff28e',15);
+    if(!base&&(u.weakened||u.growth||u.max>cards[u.id].hp))label(u.weakened?'↓':'↑',x-size*.32,y-size*.13,u.weakened?'#ffb7ae':'#fff28e',15);
+    if(u.link||u.reach)label((u.link?'絆':'')+(u.reach?'達':''),x,y+size*.27,'#fff8ba',11);
     if(u.bound>game.t)label('縛'+secondsLeft(u.bound-game.t),x+size*.2,y,'#ffaaff',12);
     else if(u.windup)label('!',x+size*.32,y-size*.1,'#ffab72',16);
     else if(u.next>game.t)label('休',x+size*.32,y-size*.1,'#d0d9ff',11);
@@ -564,7 +604,7 @@ function boardCell(e){
   return {x:Math.max(0,Math.min(W-1,x)),y:Math.max(0,Math.min(H-1,y))};
 }
 function globalSpell(spell){
-  return spell?.id===MILL||spell?.limit||spell?.response||spell?.id===13||spell?.id===COLLAPSE;
+  return spell?.global||spell?.id===MILL||spell?.limit||spell?.response||spell?.id===13||spell?.id===COLLAPSE;
 }
 function dragHelp(spell){
   if(!boardCell(drag))return '盤面にドラッグ · 盤外で離すと取消';
@@ -659,7 +699,7 @@ function tap(e){
   }else if(pick>=0){
     if(mode&&game.gems(0).length>=Battle.GEM_LIMIT){note('晶石は4個まで · 召喚するには「召喚」を選択');return}
     const err=u?'空いている位置を選択':game.place(0,pick,mode,x,y);
-    if(err)note(err,true);else{pick=-1;mode=mode&&game.gems(0).length>=Battle.GEM_LIMIT;dirty=true}
+    if(err)note(err,true);else{pick=-1;mode=mode&&game.gems(0).length>=Battle.GEM_LIMIT;dirty=true;if(game.result!==null)panel()}
   }else if(u?.s===0&&u.id===MINION){
     note('ミニオンは自動で進軍します');
   }else if(u?.s===0&&u.type==='unit'){
@@ -824,7 +864,7 @@ function panel(help=false){
   resume=!game.paused;game.paused=true;drag=null;
   $('#content').innerHTML=help?
     '<h2>晶石戦記</h2><p>左上のメニューで難易度と初期配置を選べます。8分以内に赤い本陣を破壊。時間切れは本陣の残り耐久で判定します。同点は引き分けです。</p>'+
-    '<b>デッキと引き直し</b><p>本陣のみ、マナ3で準備開始。「デッキ」で9枠を編集し、40枚ちょうど、同名4枚までで対戦準備。金枠と紫枠の比率は自由です。CPUは構築済み9種からランダムに選びます。「引き直し」は最初の使用・交換・開戦より前に1回。「全選択」「全解除」や個別タップで選び、枚数を確認して確定します。選んだ分を補充した後、戻したカードを山札に混ぜます。通常の交換も別に使えます。</p><b>開戦前の布陣</b><p>前線から始めるときはデッキ外の初期戦力があります。「布陣」で青の味方を選び、光る範囲の空き位置に移せます。モンスターは下側40％、晶石は下側30％。「完了」で通常操作へ。開始するかカードを使用すると布陣は終了します。</p>'+
+    '<b>デッキと引き直し</b><p>本陣のみ、マナ3で準備開始。「デッキ」で全117種からカード名・効果とコストで絞り込み、27枠を編集できます。40枚ちょうど、同名4枚までで対戦準備。金枠と紫枠の比率は自由です。CPUは構築済み27種からランダムに選びます。「引き直し」は最初の使用・交換・開戦より前に1回。「全選択」「全解除」や個別タップで選び、枚数を確認して確定します。選んだ分を補充した後、戻したカードを山札に混ぜます。通常の交換も別に使えます。</p><b>開戦前の布陣</b><p>前線から始めるときはデッキ外の初期戦力があります。「布陣」で青の味方を選び、光る範囲の空き位置に移せます。モンスターは下側40％、晶石は下側30％。「完了」で通常操作へ。開始するかカードを使用すると布陣は終了します。</p>'+
     '<b>① 召喚か晶石化を選ぶ</b><p>手札を自陣の下側30％にドラッグ、またはカードと空き位置を順にタップ。同じカードを再タップで解除。手札を長押しすると詳細が出ます。ドラッグ中に盤外で離すと召喚・晶石化・詠唱を取り消せます。</p>'+
     '<b>② マナ上限と晶石</b><p>マナ上限は3から30秒ごとに1増え、3分30秒で最大10。↑は次の上昇までの秒数です。基本は5秒で1回復。晶石1個につき回復速度＋15％、各軍4個まで（泉を除き最大＋60％）。晶石化は無料で15秒に1回。魔力遮断中はその晶石の加速も停止。破壊されてもマナ上限と保有マナは減りません。</p>'+
     '<b>混雑時の移動</b><p>味方の駒と晶石を通過できます。移動先が埋まった場合は近くの空き位置へ。敵や本陣は迂回し、道が塞がっても指示を維持します。味方のいる場所へ移動するには駒をドラッグしてください。</p><b>晶石とミニオン</b><p>分裂スライムの晶石だけが30秒ごとにミニオンを1体生産します（各軍4体）。赤竜の晶石は8秒ごとに砲撃。氷狼は移動補助、岩の守護者は防御。魔力遮断で固有能力とマナ加速が停止します。晶脈の泉は付与先が壊れるまで有効です。</p>'+
@@ -839,6 +879,8 @@ function panel(help=false){
     '<p>大崩壊と祭壇は盾を無視し、破壊時能力が発動します。大崩壊は全ユニットを同時に破壊し、自爆などの後に分裂します。晶石・本陣にも自爆は届きます。祭壇は味方1体（ミニオン・子スライムも可）に重ねます。黒の祭壇で上限を超えたマナは使うまで残り、上限を下回ると自然回復が再開。赤の祭壇は使用後の空き枠に最大2枚引きます。満杯から使うと1枚です。</p>'+
     '<b>⑦ 山札と墓地</b><p>40枚から7枚引き、10秒ごとに1枚補充。7枚なら見送り。空の山札から引くと敗北、両軍同時なら引き分けです。30秒ごとに1枚を山札の底へ戻して無料交換できます。使用済みの魔法と破壊されたカードは墓地へ。ミニオン、子スライム、初期配置の駒は消滅します。墓地を見ても時間は進みます。墓地魔法を選択し「墓地選択」から対象をタップして詠唱。復活には本陣の隣の空きが必要です。回収・退避は解決時に手札が満杯なら不発です。詠唱中に対象が墓地を離れると、そのカードには効きません。</p>'+
     '<b>耐久1の晶石に注意</b><p>爆裂・黄金・分裂の3種類。黄金は破壊時にマナ＋2（上限まで）。分裂は召喚上限9体まで。魔力遮断中はどの晶石も破壊時の特性が働きません。</p>'+
+    '<b>⑧ 新しい能力</b><p>手札から召喚時の能力は通常召喚でのみ発動します。蘇生や晶石化では発動しません。晶石化すると「晶石」欄の能力を使います。破壊時の能力は生け贄でも発動します。手札に戻すと発動しません。盾1回の付与は既存の盾を上書きしません。</p>'+
+    '<p>速攻は召喚酔いなし、飛行は地上を通過、到達は飛行を迎撃。警戒は近接の疲労中も足止め。先制の準備は0.5秒。貫通は余剰ダメージが後方に届き、絆魂は与えた実ダメージで本陣を回復。潜伏は攻撃準備まで隠れ、接死は傷つけた敵ユニットを破壊。再生は6秒ごとに自己回復。偵察は半径2の敵晶石の正体を見破ります。</p>'+
     '<b>左上はコスト、下は ⚔攻撃 ♥耐久 »速度</b>'+cards.map(c=>'<p>'+c.name+'（'+(c.id===MINION?'晶石生産専用':c.id===21?'分裂専用':c.cost)+'） '+c.info+'</p>').join('')+
     '<p>停止中も配置・指示ができます。別タブに移ると停止します。デッキと編集中の内容はこのブラウザに自動保存します。対戦は保存されず、再読み込みで本陣から準備し直します。</p>':
     '<h2>'+ (end?['勝利！','敗北','引き分け'][game.result]:'晶石戦記')+'</h2>'+

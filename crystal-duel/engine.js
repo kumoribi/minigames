@@ -80,7 +80,12 @@ const Battle = (() => {
     c.crystal=crystals[id]||'マナ加速と回復';
     c.info=(traits[id]?traits[id]+'。':'')+c.info+'。晶石：'+c.crystal;
   }
-  const flying=u=>u.type==='unit'&&(u.id===3||u.id===5);
+  const expansion=typeof module!=='undefined'?require('./expansion.js'):CrystalExpansion;
+  for(const c of [...expansion.units,...expansion.spells]){cards[c.id]=c;pool.push(c.id)}
+  spells.push(...expansion.spells);
+  pool.sort((a,b)=>Number(!!cards[a].spell)-Number(!!cards[b].spell));
+  const flying=u=>u.type==='unit'&&(u.id===3||u.id===5||!!cards[u.id].air);
+  const reaches=u=>u.id===2||u.reach||cards[u.id]?.reach;
   const presets=[
     ['バランス型',[0,1,2,3,4,5,6,19,20,9,10,11,12,13,16,COUNTER,GROW,POISON,GUST,RED]],
     ['速攻型',[0,0,1,1,3,SHADE,4,19,19,20,20,9,10,11,13,18,GUST,GROW,BLINK,RED]],
@@ -92,6 +97,8 @@ const Battle = (() => {
     ['増殖型',[0,1,1,2,3,4,19,19,20,20,PRIEST,11,14,15,16,GROW,RED,BLACK,RAISE,RAISE]],
     ['山札破壊型',[2,2,3,4,5,19,20,MILL,MILL,COUNTER,COUNTER,TAX,EXILE,RECLAIM,RECYCLE,13,10,11,COLLAPSE,BIND]]
   ].map(([name,ids])=>({name,ids:ids.concat(ids)}));
+  presets.forEach((p,i)=>p.tip=expansion.tips[i]);
+  presets.push(...expansion.presets);
   function validDeck(ids,draft=false){
     if(!Array.isArray(ids)||ids.length>40||(!draft&&ids.length!==40))return false;
     const counts=new Map();
@@ -128,7 +135,7 @@ const Battle = (() => {
   }
   const steps=[[0,-1],[0,1],[-1,0],[1,0],[-1,-1],[1,-1],[-1,1],[1,1]];
   class Game {
-    constructor(open=false,level=1,seed=1,deck=presets[0].ids){
+    constructor(open=false,level=1,seed=1,deck=presets[0].ids,opponent=null){
       if(!validDeck(deck))throw new Error('デッキは40枚、同名は4枚までです');
       this.beforeStart=true;
       this.formationOpen=open;
@@ -141,7 +148,7 @@ const Battle = (() => {
       }));
       for(const p of this.players){
         if(p===this.players[1]){
-          this.cpuPreset=Math.floor(this.random()*presets.length);
+          this.cpuPreset=opponent??Math.floor(this.random()*presets.length);
           p.deck=presets[this.cpuPreset].ids.slice();
         }
         this.shuffle(p.deck);
@@ -217,7 +224,7 @@ const Battle = (() => {
       if(type==='gem'&&this.gems(s).length>=GEM_LIMIT)return null;
       if(id===MINION&&(type!=='unit'||this.minions(s).length>=MINION_LIMIT))return null;
       const hp=type==='base'?30:cards[id].hp;
-      const u={key:++this.serial,s,type,id,x,y,hp,max:hp,hidden:id===SHADE&&type==='unit',known:type!=='gem',since:this.t,next:this.t,sleep:this.t+(id===1?0:.45),
+      const u={key:++this.serial,s,type,id,x,y,hp,max:hp,hidden:(id===SHADE||!!cards[id]?.stealth)&&type==='unit',known:type!=='gem',since:this.t,next:this.t,sleep:this.t+(id===1||cards[id]?.haste?0:.45),
         growth:0,heal:this.t,order:null,guard:false,advance:id===MINION,escort:null,windup:null,shield:0,blocks:0,muted:0};
       if(type==='gem')u.production=0;
       this.units.push(u); return u;
@@ -309,10 +316,18 @@ const Battle = (() => {
       if(gem)p.ready=this.t+7.5;else p.mana=Math.max(0,p.mana-c.cost);
       this.spend(p,i);
       this.log(s,gem?'晶石を設置':c.name+'を召喚');
-      this.emit('spawn',u,gem?'回復速度＋15％':'召喚'); return '';
+      this.emit('spawn',u,gem?'回復速度＋15％':'召喚');
+      if(!gem&&c.enter){this.pulse(u,c.enter);this.checkResult()}
+      return '';
     }
     validTarget(s,id,u){
       if(!u||u.hp<=0||(u.hidden&&u.s!==s))return false;
+      switch(cards[id]?.target){
+        case 'enemy':return u.type==='unit'&&u.s!==s;
+        case 'ally':return u.type==='unit'&&u.s===s;
+        case 'gem':return u.type==='gem'&&u.s===s;
+        case 'rival':return u.type==='gem'&&u.s!==s;
+      }
       if(id===RESCUE)return u.type==='unit'&&u.card!=null&&u.s===s;
       if(id===BLINK)return u.type==='unit'&&u.s===s;
       if(id===9||id===GUST||id===BIND)return u.type==='unit'&&u.s!==s;
@@ -348,6 +363,8 @@ const Battle = (() => {
       const grave=this.players[id===EXILE?1-s:s].grave;
       return grave.filter(entry=>{
         const c=cards[entry.id];
+        if(id===118)return !!c.spell;
+        if(id===119)return !c.spell&&c.cost<=3;
         return id===RAISE?!c.spell&&c.cost<=2:id===REVIVE?!c.spell:true;
       });
     }
@@ -358,20 +375,20 @@ const Battle = (() => {
          new Set(chosen).size!==chosen.length)return '墓地の対象を選び直してください';
       const live=chosen.filter(entry=>eligible.includes(entry));
       if(!live.length||(preview&&live.length!==chosen.length))return '墓地の対象がありません';
-      if(!preview&&id===RECLAIM&&!p.hand.includes(null))return '手札満杯';
+      if(!preview&&(id===RECLAIM||id===118)&&!p.hand.includes(null))return '手札満杯';
       let moved=0;
       for(const entry of live){
-        if(id===REVIVE||id===RAISE){
+        if(id===REVIVE||id===RAISE||id===119){
           if(this.troops(s).length>=9)break;
           const dest=steps.map(([x,y])=>({x:p.base.x+x,y:p.base.y+y})).find(a=>this.free(a.x,a.y));
           if(!dest)break;
           if(preview)return '';
           const v=this.add(s,'unit',entry.id,dest.x,dest.y);
-          v.card=entry.id;this.emit('spawn',v,'復活');
+          v.card=entry.id;if(id===119)this.strengthen(v,0,2);this.emit('spawn',v,'復活');
         }else if(preview)return '';
         else if(id===EXILE)owner.exile.push(entry.id);
         else if(id===RECYCLE)p.deck.push(entry.id);
-        else if(id===RECLAIM)p.hand[p.hand.indexOf(null)]=entry.id;
+        else if(id===RECLAIM||id===118)p.hand[p.hand.indexOf(null)]=entry.id;
         owner.grave.splice(owner.grave.indexOf(entry),1);moved++;
       }
       if(!moved)return '本陣の隣に空きがないか、召喚上限です';
@@ -389,7 +406,7 @@ const Battle = (() => {
       const e={id,s,x,y,source,chosen:chosen.slice(),parent:c.response?parent:null,at:this.t,due:this.t+c.seconds*RATE};
       if(!c.response){
         if(locked&&(!this.units.includes(locked)||!within(locked,{x,y},EPS)))return '対象がいなくなりました';
-        if(!c.limit&&!c.radius&&![13,18,15,BLINK,COLLAPSE,MILL].includes(id))e.target=locked||this.at(x,y);
+        if(!c.limit&&!c.radius&&!c.global&&![13,18,15,BLINK,COLLAPSE,MILL].includes(id))e.target=locked||this.at(x,y);
         const error=this.applySpell(e,true);
         if(error)return error;
       }
@@ -444,7 +461,8 @@ const Battle = (() => {
       if(target&&(!this.units.includes(target)||target.hp<=0))return '対象がいなくなりました';
       const x=target?.x??e.x,y=target?.y??e.y,cell={x,y};
       const onField=c.radius?Number.isFinite(x)&&Number.isFinite(y)&&x>=-.5&&x<W-.5&&y>=-.5&&y<H-.5:inside(x,y);
-      if(id!==18&&!((id===13||id===COLLAPSE)&&x===undefined&&y===undefined)&&!onField)return '盤面を選択してください';
+      if(!c.global&&id!==18&&!((id===13||id===COLLAPSE)&&x===undefined&&y===undefined)&&!onField)return '盤面を選択してください';
+      if(c.target)return this.expansionSpell(e,preview);
       let moves=[],victims=[];
       if(id===COLLAPSE){
         victims=this.units.filter(u=>u.hp>0&&u.type==='unit');
@@ -476,9 +494,7 @@ const Battle = (() => {
         if(slot<0)return '手札満杯';
         p.hand[slot]=target.card;target.card=null;target.hp=0;
       }
-      if(id===BIND){
-        target.bound=this.t+3;target.windup=null;target.since=this.t;target.next=target.bound;
-      }
+      if(id===BIND)this.bindUnit(target,6);
       this.emit('spell',id===18||id===13||id===COLLAPSE?p.base:cell,c.name);
       if(id===COLLAPSE){
         // Remove the whole wave before resolving any triggers, then split last.
@@ -505,7 +521,7 @@ const Battle = (() => {
       if(id===10)for(const u of victims)this.hurt(u,3);
       if(id===11){target.shield=this.t+6;target.blocks=2}
       if(id===16){
-        this.hurt(target,target.hp);
+        this.hurt(target,target.hp,true);
         const before=p.mana;
         p.mana=Math.max(before,Math.min(this.cap(s),before+2));
         this.emit('mana',p.base,'マナ＋'+(Math.floor(p.mana)-Math.floor(before)));
@@ -517,7 +533,7 @@ const Battle = (() => {
         if(id===13||id===14||id===GUST)this.emit('shift',{...u,x:m.x,y:m.y},'',u);
         u.x=m.x;u.y=m.y;u.crossing=!this.free(u.x,u.y,u);
         if(id===12||id===15){
-          if(id===12){u.order=u.escort=u.windup=null;u.advance=u.id===MINION;u.guard=!u.advance;u.next=this.t+1.5}
+          if(id===12){u.order=u.escort=u.windup=null;u.advance=u.id===MINION;u.guard=!u.advance;u.next=Math.max(this.t+1.5,u.bound||0)}
           const heal=Math.min(id===12?6:4,u.max-u.hp);
           if(heal){u.hp+=heal;this.emit('heal',u,'＋'+heal)}
         }
@@ -537,7 +553,144 @@ const Battle = (() => {
       }
       return drawn;
     }
-    attackPower(u){return cards[u.id].atk+u.growth}
+    healBy(u,n){
+      if(!u||u.hp<=0||u.hp>=u.max||n<=0)return;
+      const delta=Math.min(u.max-u.hp,n);
+      u.hp+=delta;this.emit('heal',u,'＋'+delta);
+    }
+    drawUp(s,n){
+      const p=this.players[s],drawn=this.drawCards(p,n);
+      this.emit('draw',p.base,drawn?'手札＋'+drawn:'手札＋0');
+    }
+    discardTop(s,n){
+      const p=this.players[s],discarded=p.deck.splice(0,n);
+      p.grave.push(...discarded.map(id=>({id})));
+      if(discarded.length)this.emit('spell',p.base,'山札 −'+discarded.length);
+    }
+    bindUnit(u,seconds){
+      if(!u.hp)return;
+      u.bound=Math.max(u.bound||0,this.t+seconds*RATE);u.windup=null;
+      u.since=this.t;u.next=Math.max(u.next,u.bound);
+      this.emit('spell',u,'拘束');
+    }
+    strengthen(u,attack,hp){
+      u.growth+=attack;u.max+=hp;u.hp+=hp;
+      this.emit('grow',u,'＋'+attack+' / ＋'+hp);
+    }
+    ward(u,seconds){
+      // A small ward never replaces a stronger shield.
+      if(u.shield<=this.t){u.shield=this.t+seconds*RATE;u.blocks=1;this.emit('block',u,'盾')}
+    }
+    pulse(u,kind){
+      if(!kind)return;
+      const s=u.s,p=this.players[s];
+      const around=(r,ally=false,types=['unit'])=>this.units.filter(v=>v!==u&&v.hp>0&&
+        (v.s===s)===ally&&types.includes(v.type)&&within(u,v,r));
+      switch(kind){
+        case 'ward': this.ward(u,12);break;
+        case 'study': this.drawUp(s,1);break;
+        case 'sow': this.discardTop(s,1);break;
+        case 'archive': {
+          const saved=p.grave.splice(0,3);
+          p.deck.push(...saved.map(x=>x.id));
+          if(saved.length)this.emit('spell',p.base,'山札＋'+saved.length);break;
+        }
+        case 'mill': this.discardTop(1-s,2);break;
+        case 'home': this.healBy(p.base,2);break;
+        case 'gold': {
+          const old=p.mana;
+          p.mana=Math.max(old,Math.min(old+2,this.cap(s)));
+          this.emit('gold',p.base,'マナ＋'+(Math.floor(p.mana)-Math.floor(old)));break;
+        }
+        case 'mend': for(const v of around(2,true,['unit','gem']))this.healBy(v,2);break;
+        case 'rally': for(const v of around(2,true))this.strengthen(v,0,1);break;
+        case 'wave': for(const v of around(2,true))this.ward(v,10);break;
+        case 'recon': for(const v of around(3,false,['gem']))this.reveal(v);break;
+        case 'spark': for(const v of around(1.5))this.hurt(v,2);break;
+        case 'cold': for(const v of around(2))this.bindUnit(v,3);break;
+        case 'break': for(const v of around(2,false,['gem']))this.hurt(v,3);break;
+        case 'bolt': {
+          const v=around(2.5).filter(v=>!v.hidden).sort((a,b)=>distance(u,a)-distance(u,b))[0];
+          if(v)this.hurt(v,3);break;
+        }
+      }
+    }
+    expansionSpell(e,preview){
+      const {s,id,target:u}=e,c=cards[id],p=this.players[s];
+      if(!c.radius&&!c.global&&!this.validTarget(s,id,u))return c.kind+'を選択してください';
+      if(id===113&&p.base.hp>=p.base.max)return '本陣は全快です';
+      if(id===115&&!this.units.some(v=>v.s===s&&v.hp>0&&[21,MINION].includes(v.id)))return '子スライムかミニオンが必要です';
+      if(id===116&&!this.units.some(v=>v.s!==s&&v.hp>0&&flying(v)&&!v.hidden))return '飛行する敵がいません';
+      if(preview)return '';
+      const area=(r,center=e)=>this.units.filter(v=>v.hp>0&&v.type!=='base'&&within(v,center,r));
+      const enemies=c.radius&&id!==92&&![107,108,109].includes(id);
+      const nearby=c.radius?area(c.radius).filter(v=>id===92||(v.s!==s)===enemies):[];
+      const units=nearby.filter(v=>v.type==='unit');
+      this.emit('spell',u||(c.global?p.base:e),c.name);
+      switch(id){
+        case 82:this.hurt(u,2);break;
+        case 83:this.hurt(u,4,true);break;
+        case 84:case 95:{
+          const group=area(1.5,u).filter(v=>v!==u&&v.type==='unit'&&v.s!==s);
+          this.hurt(u,3);for(const v of group)this.hurt(v,id===84?2:3);break;
+        }
+        case 85:if(u.hp<=5)this.hurt(u,u.hp,true);else this.hurt(u,2);break;
+        case 86:this.hurt(u,2);this.bindUnit(u,3);break;
+        case 87:{const old=u.hp;this.hurt(u,3);this.healBy(p.base,old-u.hp);break}
+        case 88:this.hurt(u,flying(u)?6:2);break;
+        case 89:u.weakened=Math.min((u.weakened||0)+2,cards[u.id].atk+u.growth-1);break;
+        case 90:
+          u.shield=u.blocks=u.growth=0;u.max=cards[u.id].hp;u.hp=Math.min(u.hp,u.max);
+          this.hurt(u,1);break;
+        case 91:for(const v of units)this.bindUnit(v,3);break;
+        case 92:for(const v of units)this.hurt(v,5);break;
+        case 93:for(const v of units)this.hurt(v,flying(v)?4:1);break;
+        case 94:for(const v of nearby)if(!flying(v))this.hurt(v,2);break;
+        case 96:u.muted=Math.max(u.muted,this.t+8*RATE);this.hurt(u,3);break;
+        case 97:this.strengthen(u,0,5);break;
+        case 98:this.healBy(u,3);this.ward(u,12);break;
+        case 99:this.hurt(u,u.hp,true);this.drawUp(s,2);break;
+        case 100:this.strengthen(u,3,0);break;
+        case 101:this.strengthen(u,0,6);break;
+        case 102:case 103:
+          if(!u.windup&&(u.bound>this.t||id===103))u.next=this.t;
+          u.bound=0;
+          if(id===102)u.weakened=0;else u.sleep=this.t;
+          this.healBy(u,id===102?6:2);break;
+        case 104:u.reach=true;this.strengthen(u,2,0);break;
+        case 105:u.link=true;this.strengthen(u,0,2);break;
+        case 106:this.strengthen(u,1,0);this.drawUp(s,1);break;
+        case 107:for(const v of nearby)this.healBy(v,4);break;
+        case 108:for(const v of units)this.ward(v,10);break;
+        case 109:for(const v of units)this.strengthen(v,1,1);break;
+        case 110:
+          for(const v of nearby){
+            if(v.type==='gem')this.reveal(v);
+            else{v.hidden=false;this.hurt(v,1)}
+          }
+          break;
+        case 111:this.drawUp(s,2);break;
+        case 112:this.discardTop(s,3);this.drawUp(s,2);break;
+        case 113:this.healBy(p.base,4);break;
+        case 114:this.discardTop(1-s,2);this.healBy(p.base,2);break;
+        case 115:
+          for(const v of this.units)if(v.hp>0&&v.s===s&&[21,MINION].includes(v.id))this.strengthen(v,1,2);
+          break;
+        case 116:
+          for(const v of this.units.slice())if(v.s!==s&&v.hp>0&&flying(v)){this.hurt(v,2);this.bindUnit(v,6)}
+          break;
+        case 117:{const n=Math.min(7,u.hp);this.hurt(u,u.hp,true);this.healBy(p.base,n);break}
+        case 120:{
+          // The resolving spell is already in the grave; it must not recycle itself.
+          const choices=p.grave.slice(0,-1).reverse().filter(x=>cards[x.id].spell).slice(0,2);
+          for(const x of choices){p.grave.splice(p.grave.indexOf(x),1);p.deck.push(x.id)}
+          this.drawUp(s,1);break;
+        }
+      }
+      this.units=this.units.filter(v=>v.hp>0);
+      this.checkResult();return '';
+    }
+    attackPower(u){return Math.max(1,cards[u.id].atk+u.growth-(u.weakened||0))}
     poisonTick(){
       if(!this.zones.length)return;
       // Resolve pulses in time order. A shield absorbs one pulse even under overlapping clouds.
@@ -564,7 +717,7 @@ const Battle = (() => {
       for(const u of this.units){
         if(u.type==='base'||u.hp<=0||u.hp>=u.max)continue;
         // A muted crystal cannot use a nearby source to bypass its own suppression.
-        if(u.type==='gem' ? u.muted>this.t+1e-8 : u.id!==4&&!this.inRecovery(u.s,u))continue;
+        if(u.type==='gem' ? u.muted>this.t+1e-8 : u.id!==4&&!cards[u.id].regen&&!this.inRecovery(u.s,u))continue;
         u.hp++;
         this.emit('heal',u,'＋1');
       }
@@ -586,7 +739,7 @@ const Battle = (() => {
       if(!u||u.id===MINION||u.type!=='unit'||u.hp<=0||!inside(x,y)||this.result!==null)return '移動できません';
       const target=this.at(x,y);
       if(target?.s===1-u.s&&target.hidden)return '空き位置を指定してください';
-      if(target?.s===1-u.s&&flying(target)&&!flying(u)&&u.id!==2)return '飛行には飛行か到達が必要です';
+      if(target?.s===1-u.s&&flying(target)&&!flying(u)&&!reaches(u))return '飛行には飛行か到達が必要です';
       // A move changes the guard post. Attacking or escorting replaces that duty.
       if(target&&target!==u)u.guard=false;
       u.advance=false;u.escort=u.order=null;
@@ -596,8 +749,8 @@ const Battle = (() => {
     }
     // A defender pins one opponent during its strike. Walking back remains legal.
     blocker(u){
-      return this.units.find(v=>v.s!==u.s&&v.hp>0&&(v.windup===u||v.id===2&&v.next>this.t&&!(v.bound>this.t))&&
-        cards[v.id].range===1&&within(v,u,1)&&(!flying(u)||v.id===2));
+      return this.units.find(v=>v.s!==u.s&&v.hp>0&&(v.windup===u||(v.id===2||cards[v.id]?.watch)&&v.next>this.t&&!(v.bound>this.t))&&
+        cards[v.id].range===1&&within(v,u,1)&&(!flying(u)||reaches(v)));
     }
     reveal(u){
       if(u.type==='gem'&&!u.known){
@@ -627,6 +780,8 @@ const Battle = (() => {
         this.emit('break',u,'晶石破壊');
       }
       if(u.muted>this.t)return;
+      const trigger=u.type==='gem'?cards[u.id]?.rune:cards[u.id]?.death;
+      if(trigger){this.reveal(u);this.pulse(u,trigger)}
       if(u.id===19){
         this.reveal(u);
         const p=this.players[u.s],before=p.mana;
@@ -653,7 +808,7 @@ const Battle = (() => {
     // segment. The search mesh never quantizes units, destinations or ranges.
     // Friendly bodies only constrain resting positions, never a walking segment.
     walls(u){
-      return this.units.filter(v=>v.type==='base'||v.s!==u.s&&(!flying(u)||v.type!=='unit'||flying(v)||v.id===2));
+      return this.units.filter(v=>v.type==='base'||v.s!==u.s&&(!flying(u)||v.type!=='unit'||flying(v)||reaches(v)));
     }
     // Search outward from a contested destination, preferring the approach side.
     nearby(u,goal,walls){
@@ -720,7 +875,7 @@ const Battle = (() => {
     }
     support(u){
       if(u.hp<=0||u.muted>this.t||u.bound>this.t)return;
-      if(u.id===3)for(const v of this.units){
+      if(u.id===3||(u.type==='unit'&&cards[u.id]?.scout))for(const v of this.units){
         if(v.hp>0&&v.s!==u.s&&v.type==='gem'&&!v.known&&within(u,v,2)){
           this.reveal(v);this.reveal(u);
         }
@@ -761,7 +916,7 @@ const Battle = (() => {
     }
     intent(u){
       const c=cards[u.id],foes=this.units.filter(v=>v.s!==u.s&&v.hp>0&&!v.hidden&&
-        (!flying(v)||flying(u)||u.id===2));
+        (!flying(v)||flying(u)||reaches(u)));
       const move=u.order&&!u.order.target?u.order:null;
       if(u.id===4&&!move&&!u.escort&&!(u.order?.target?.hp>0)){
         // Hold position while tending a patient, even between casts.
@@ -824,7 +979,7 @@ const Battle = (() => {
           }
           u.since=this.t;u.next=this.t+1.5;
         }else if(attack){
-          u.hidden=false;u.windup=attack;u.since=this.t;u.next=this.t+(u.id===PRIEST ? .25 : .5);
+          u.hidden=false;u.windup=attack;u.since=this.t;u.next=this.t+(u.id===PRIEST||cards[u.id].first ? .25 : .5);
         }
       }
       for(const {u,attack} of strikes){
@@ -833,15 +988,15 @@ const Battle = (() => {
           const old=attack.hp,power=this.attackPower(u);
           this.hurt(attack,power);
           const dealt=old-attack.hp;
-          if(dealt&&u.id===SHADE&&attack.type==='unit')this.hurt(attack,attack.hp,true);
-          if(dealt&&u.id===PRIEST){
+          if(dealt&&(u.id===SHADE||cards[u.id].lethal)&&attack.type==='unit')this.hurt(attack,attack.hp,true);
+          if(dealt&&(u.id===PRIEST||cards[u.id].link||u.link)){
             const base=this.players[u.s].base;
             if(base.hp>0&&base.hp<base.max){
               const amount=Math.min(base.max-base.hp,dealt);base.hp+=amount;
               this.emit('heal',base,'＋'+amount);
             }
           }
-          if(dealt&&u.id===6&&!attack.hp&&power>old){
+          if(dealt&&(u.id===6||cards[u.id].pierce)&&!attack.hp&&power>old){
             const end={x:attack.x*2-u.x,y:attack.y*2-u.y};
             const behind=this.units.find(v=>v.s!==u.s&&v.hp>0&&within(v,end,.75));
             if(behind)this.hurt(behind,power-old);
@@ -873,28 +1028,80 @@ const Battle = (() => {
       this.support(u);
       this.resolve([u]);
     }
-    tryMagic(){
-      const p=this.players[1],allies=this.units.filter(u=>u.s&&u.type==='unit'),
-        foes=this.units.filter(u=>!u.s&&!u.hidden&&u.type==='unit'),
-        gems=this.units.filter(u=>u.s&&u.type==='gem');
+    tryMagic(s=1){
+      const p=this.players[s],allies=this.units.filter(u=>u.s===s&&u.type==='unit'&&u.hp>0),
+        foes=this.units.filter(u=>u.s!==s&&!u.hidden&&u.type==='unit'&&u.hp>0),
+        gems=this.gems(s),rivals=this.gems(1-s);
+      const depth=u=>s?u.y:H-1-u.y;
       const near=(a,b,r)=>b.some(u=>within(a,u,r));
+      // Intercept flying threats first. Detonate a trap while the target is still nearby.
+      foes.sort((a,b)=>Number(flying(b))-Number(flying(a))||depth(a)-depth(b));
+      const trigger=p.hand.indexOf(16);
+      const trap=gems.find(u=>[0,57,71,80].includes(u.id)&&u.muted<=this.t&&near(u,foes,u.id===0?1:1.5));
+      if(trigger>=0&&trap&&!this.cast(s,trigger,trap.x,trap.y,null,trap))return true;
+      // The relocation on top resolves first. The earlier activation stays
+      // locked to the same crystal, even if it has moved in the meantime.
+      const move=p.hand.indexOf(15),bomb=gems.find(v=>v.id===0&&v.muted<=this.t);
+      if(move>=0&&trigger>=0&&bomb){
+        const base=this.players[1-s].base;
+        const positions=steps.map(([dx,dy])=>({x:base.x+dx,y:base.y+dy}))
+          .filter(v=>within(v,base,1)&&this.free(v.x,v.y))
+          .sort((a,b)=>Number(near(b,foes,1))-Number(near(a,foes,1)));
+        const dst=positions[0];
+        if(dst&&!this.cast(s,trigger,bomb.x,bomb.y,null,bomb)){
+          this.cast(s,move,dst.x,dst.y,bomb);return true;
+        }
+      }
       for(let i=0;i<p.hand.length;i++){
         const id=p.hand[i];
         if(id==null||!cards[id].spell||p.mana<cards[id].cost)continue;
+        if(p.deck.length<=7&&[RED,99,106,111,112].includes(id))continue;
         if(cards[id].limit){
           if(id===RECYCLE&&p.deck.length>8)continue;
-          const list=this.graveChoices(1,id).sort((a,b)=>cards[b.id].cost-cards[a.id].cost);
+          const list=this.graveChoices(s,id).sort((a,b)=>cards[b.id].cost-cards[a.id].cost);
           if(id===RAISE&&list.length<2)continue;
-          if(list.length&&!this.cast(1,i,undefined,undefined,null,null,list.slice(0,cards[id].limit)))return true;
+          if(list.length&&!this.cast(s,i,undefined,undefined,null,null,list.slice(0,cards[id].limit)))return true;
           continue;
         }
         let aim,source;
         switch(id){
+          case 82:aim=foes.find(u=>u.hp<=2)||foes[0];break;
+          case 83:aim=foes.find(u=>u.shield>this.t)||foes.find(u=>u.hp>=3);break;
+          case 84:aim=foes.find(u=>foes.some(v=>v!==u&&within(u,v,1.5)))||foes.find(u=>u.hp<=3);break;
+          case 85:aim=foes.find(u=>u.hp<=5&&u.hp>1);break;
+          case 86:aim=foes.find(u=>near(u,allies,2)||depth(u)<=3);break;
+          case 87:aim=foes.find(u=>u.hp>=3)||foes[0];break;
+          case 88:aim=foes.find(flying)||foes.find(u=>u.hp<=2);break;
+          case 89:aim=foes.find(u=>this.attackPower(u)>=2&&u.hp>=3);break;
+          case 90:aim=foes.find(u=>u.shield>this.t||u.growth||u.max>cards[u.id].hp);break;
+          case 91:aim=foes.find(u=>near(u,allies,1.5)||depth(u)<2);break;
+          case 92:aim=foes.find(u=>!near(u,allies,1.1)&&(u.hp>=3||depth(u)<3));break;
+          case 93:aim=foes.find(flying)||foes.find(u=>u.hp===1);break;
+          case 94:aim=rivals.find(u=>near(u,foes,2))||foes.find(u=>!flying(u)&&u.hp<=2);break;
+          case 95:case 96:aim=rivals.find(u=>near(u,foes,1.5))||rivals[0];break;
+          case 97:case 98:aim=gems.find(u=>u.hp<u.max||near(u,foes,2.5));break;
+          case 99:aim=p.deck.length>3&&p.hand.includes(null)&&gems.find(u=>u.hp<=2&&gems.length>1);break;
+          case 100:case 101:case 104:case 105:case 106:
+            aim=allies.filter(u=>u.hp>=2&&(id!==105||!u.link&&!cards[u.id].link&&u.id!==PRIEST))
+              .sort((a,b)=>b.hp-a.hp)[0];break;
+          case 102:aim=allies.find(u=>u.hp<=u.max-3||u.bound>this.t||u.weakened);break;
+          case 103:aim=allies.find(u=>u.bound>this.t||u.next>this.t+.7&&!u.windup||u.hp<=u.max-2);break;
+          case 107:aim=allies.concat(gems).find(u=>u.hp<=u.max-2);break;
+          case 108:aim=allies.find(u=>u.shield<=this.t&&near(u,foes,2));break;
+          case 109:aim=allies.find(u=>allies.some(v=>v!==u&&within(u,v,2)));break;
+          case 110:aim=foes.find(u=>u.hp===1)||rivals.find(u=>!u.known);break;
+          case 111:case 112:if(p.deck.length>(id===112?7:3)&&p.hand.includes(null))aim=p.base;break;
+          case 113:if(p.base.hp<=26)aim=p.base;break;
+          case 114:if(this.players[1-s].deck.length||p.base.hp<=28)aim=p.base;break;
+          case 115:if(allies.some(u=>[MINION,21].includes(u.id)))aim=p.base;break;
+          case 116:if(foes.some(flying))aim=p.base;break;
+          case 117:if(p.base.hp<27)aim=allies.find(u=>u.hp<=4&&(cards[u.id].death||[19,20,21,MINION].includes(u.id)));break;
+          case 120:if(p.grave.some(entry=>cards[entry.id].spell))aim=p.base;break;
           case COLLAPSE:
             if(foes.length>=allies.length+2&&foes.reduce((n,u)=>n+u.hp,0)>allies.reduce((n,u)=>n+u.hp,0)+4)aim=p.base;
             break;
           case BLACK: case RED:
-            if(id===BLACK?p.mana>=this.cap(1):!p.hand.includes(null))break;
+            if(id===BLACK?p.mana>=this.cap(s):!p.hand.includes(null))break;
             aim=allies.find(u=>u.id===0&&near(u,foes,1))||
               allies.find(u=>!u.growth&&[19,20,MINION,21].includes(u.id));
             break;
@@ -902,58 +1109,62 @@ const Battle = (() => {
           case POISON:
             aim=foes.find(u=>!near(u,allies,2)&&!near(u,this.zones,2)&&foes.filter(v=>within(u,v,2)).length>=2);
             break;
-          case GUST: aim=foes.find(u=>u.y<4);break;
-          case MILL: if(this.players[0].deck.length)aim=p.base;break;
+          case GUST: aim=foes.find(u=>depth(u)<4);break;
+          case MILL: if(this.players[1-s].deck.length)aim=p.base;break;
           case SPRING: aim=gems.find(v=>!v.spring&&v.hp>1);break;
-          case BIND: aim=foes.find(u=>u.y<5&&!(u.bound>this.t));break;
+          case BIND: aim=foes.find(u=>depth(u)<5&&!(u.bound>this.t));break;
           case RESCUE: aim=allies.find(u=>u.card!=null&&u.hp<u.max/3);break;
           case BLINK:
-            source=allies.find(u=>u.y>6&&u.hp<u.max/2);
-            if(source)aim=[{x:2,y:0},{x:4,y:0}].find(v=>this.free(v.x,v.y));
+            source=allies.find(u=>depth(u)>6&&u.hp<u.max/2);
+            if(source)aim=[{x:2,y:p.base.y},{x:4,y:p.base.y}].find(v=>this.free(v.x,v.y));
             break;
           case 9: aim=foes.find(u=>u.hp<=5&&u.shield<=this.t);break;
           case 10: aim=foes.find(u=>foes.filter(v=>within(u,v,1.5)).length>=2);break;
           case 11: aim=allies.find(u=>u.shield<=this.t&&near(u,foes,2));break;
-          case 12: aim=allies.find(u=>u.hp<=u.max/2&&u.y>2);break;
-          case 13: aim=foes.find(u=>u.y<=2)||foes.filter(u=>u.y<5).at(2);break;
+          case 12: aim=allies.find(u=>u.hp<=u.max/2&&depth(u)>2);break;
+          case 13: aim=foes.find(u=>depth(u)<=2)||foes.filter(u=>depth(u)<5).at(2);break;
           case 14: aim=gems.find(u=>u.id===0&&near(u,foes,2.5)&&!near(u,foes,1));break;
           case 15:
-            source=gems.find(u=>u.id===0&&!near(u,foes,1));
-            if(source)for(let y=H-1;y>=0&&!aim;y--)for(let x=0;x<W;x++){
+            source=gems.find(u=>[0,57,59,71].includes(u.id)&&!near(u,foes,1));
+            if(source)for(let row=0;row<H&&!aim;row++)for(let x=0;x<W;x++){
+              const y=s?H-1-row:row;
               if(this.free(x,y)&&near({x,y},foes,1)){aim={x,y};break}
             }
             break;
           case 16: source=gems.find(u=>u.id===0&&u.muted<=this.t&&near(u,foes,1));aim=source;break;
-          case 17: aim=this.units.find(u=>!u.s&&u.type==='gem'&&u.muted<=this.t&&near(u,allies,2));break;
+          case 17: aim=rivals.find(u=>u.muted<=this.t&&near(u,allies,2));break;
           case 18: if(p.mana<2)aim=p.base;break;
         }
-        if(aim&&!this.cast(1,i,aim.x,aim.y,source,id===BLACK||id===RED?aim:null))return true;
+        if(aim&&!this.cast(s,i,aim.x,aim.y,source,aim.type&&this.validTarget(s,id,aim)?aim:null))return true;
       }
       return false;
     }
-    cpu(){
-      const p=this.players[1];
-      const army=this.troops(1);
-      if(army.length>=2||this.t>=25){
+    cpu(s=1){
+      const p=this.players[s];
+      const army=this.troops(s);
+      if(army.length>=2||this.t>=25||army.some(u=>cards[u.id].haste||u.id===1||u.id===0)){
         for(const u of army)if(!u.guard&&!u.order&&!u.escort)u.advance=true;
       }
       // During the opening, follow the first crystal with a unit before spending
       // its mana on an offensive spell or investing in another crystal.
-      const count=this.gems(1).length;
+      const count=this.gems(s).length;
       const deployFirst=!army.length&&count>0&&this.t<=CAP_STEP&&
         p.hand.some(id=>id!=null&&!cards[id].spell&&cards[id].cost<=p.mana);
-      const cast=!deployFirst&&this.tryMagic();
+      const defendNow=!army.length&&this.units.some(u=>u.s!==s&&u.type==='unit'&&!u.hidden&&within(p.base,u,4))&&
+        p.hand.some(id=>id!=null&&!cards[id].spell&&cards[id].cost<=p.mana);
+      const cast=!deployFirst&&!defendNow&&this.tryMagic(s);
       if(this.result!==null)return;
-      const cap=this.cap(1);
+      const cap=this.cap(s);
       const available=p.hand.filter(id=>id!=null);
       if(!available.length)return;
       if(!cast&&p.deck.length&&this.t>=p.swapAt){
-        const unused=available.filter(id=>cards[id].spell&&!cards[id].response);
-        if(unused.length)this.exchange(1,p.hand.indexOf(unused[Math.floor(this.random()*unused.length)]));
+        const unused=available.filter(id=>cards[id].spell&&!cards[id].response&&
+          !(p.deck.length<=10&&(id===RECYCLE||id===120)));
+        if(unused.length)this.exchange(s,p.hand.indexOf(unused[Math.floor(this.random()*unused.length)]));
         else if(!army.length){
           // Choose only from our hand. The next draw is private until the exchange.
           const spare=available.find(id=>cards[id].response)??available.find(id=>cards[id].cost>cap);
-          if(spare!=null)this.exchange(1,p.hand.indexOf(spare));
+          if(spare!=null)this.exchange(s,p.hand.indexOf(spare));
         }
       }
       const monsters=p.hand.filter(id=>id!=null&&!cards[id].spell);
@@ -963,25 +1174,43 @@ const Battle = (() => {
         const keep=spare.reduce((a,b)=>cards[a].cost<=cards[b].cost?a:b);
         spare.splice(spare.indexOf(keep),1);
       }
-      const gem=!deployFirst&&spare.length>0&&count<GEM_LIMIT&&this.t>=p.ready&&
+      const gem=!deployFirst&&!defendNow&&spare.length>0&&count<GEM_LIMIT&&this.t>=p.ready&&
         (count<2||monsters.every(id=>cards[id].cost>cap)||monsters.length>=3);
       if(this.level===2){
         // Use only revealed identities. Ranged units can safely prioritize a known trap.
-        for(const u of this.units.filter(v=>v.s===1&&v.type==='unit'&&!v.order&&!v.guard)){
-          const trap=this.units.find(v=>!v.s&&v.type==='gem'&&this.visible(v,1)===0&&within(u,v,3));
+        for(const u of this.units.filter(v=>v.s===s&&v.type==='unit'&&!v.order&&!v.guard)){
+          const trap=this.units.find(v=>v.s!==s&&v.type==='gem'&&this.visible(v,s)===0&&within(u,v,3));
           if(trap&&cards[u.id].range===2)this.command(u,trap.x,trap.y);
         }
       }
       const options=(gem?spare:monsters).map(id=>cards[id]).filter(c=>gem||c.cost<=p.mana);
       if(!options.length)return;
-      const wantsScout=this.units.some(v=>v.s===0&&v.type==='gem'&&this.visible(v,1)===null)&&!this.units.some(v=>v.s&&v.id===3);
-      const rating=c=>gem?c.hp+(c.id===0?9:0):c.cost+(wantsScout&&c.id===3?4:0);
+      const wantsScout=this.units.some(v=>v.s!==s&&v.type==='gem'&&this.visible(v,s)===null)&&!this.units.some(v=>v.s===s&&v.id===3);
+      const airThreat=this.units.some(u=>u.s!==s&&!u.hidden&&flying(u))&&
+        !army.some(u=>flying(u)||reaches(u));
+      const rating=c=>{
+        const intercept=airThreat&&(c.id===2||c.id===3||c.id===5||c.reach||c.air);
+        if(gem)return c.hp+(c.id===0?(p.hand.includes(15)&&p.hand.includes(16)?16:7):0)+(c.id===20&&p.hand.includes(115)?12:0)-(intercept?12:0);
+        return c.cost+(wantsScout&&c.id===3?4:0)+(intercept?8:0);
+      };
       options.sort((a,b)=>rating(b)-rating(a));
       const choice=options[this.random()<.72?0:Math.floor(this.random()*options.length)];
       const start=Math.floor(this.random()*W);
-      for(const y of gem?[1,0,2]:[2,1,0])for(let n=0;n<W;n++){
-        const x=(n+start)%W;
-        if(this.free(x,y)){this.place(1,p.hand.indexOf(choice.id),gem,x,y);return}
+      for(const row of gem?[1,0,2]:[2,1,0])for(let n=0;n<W;n++){
+        const x=(n+start)%W,y=s?row:H-1-row;
+        if(this.free(x,y)){this.place(s,p.hand.indexOf(choice.id),gem,x,y);return}
+      }
+    }
+    respond(s){
+      const top=this.stack.at(-1),cpu=this.players[s];
+      if(top?.s===1-s&&this.t-top.at>=.4&&!top.seen){
+        top.seen=true;
+        if(top.id===TAX&&cpu.mana>=2)this.payTax(s);
+        else{
+          const slot=cpu.hand.findIndex(id=>cards[id]?.response&&cards[id].cost<=cpu.mana);
+          if(slot>=0&&cards[top.id].cost>=2)this.cast(s,slot);
+          else if(top.target?.s===s&&top.id===9&&cpu.hand.includes(11))this.cast(s,cpu.hand.indexOf(11),top.target.x,top.target.y,null,top.target);
+        }
       }
     }
     advanceReal(dt){
@@ -1002,16 +1231,7 @@ const Battle = (() => {
       this.regenerate(1,start);
       this.produce(start);
       this.units=this.units.filter(u=>u.hp>0);
-      const top=this.stack.at(-1),cpu=this.players[1];
-      if(Number.isFinite(this.aiAt)&&top?.s===0&&this.t-top.at>=.4&&!top.seen){
-        top.seen=true;
-        if(top.id===TAX&&cpu.mana>=2)this.payTax(1);
-        else{
-          const slot=cpu.hand.findIndex(id=>cards[id]?.response&&cards[id].cost<=cpu.mana);
-          if(slot>=0&&cards[top.id].cost>=2)this.cast(1,slot);
-          else if(top.target?.s===1&&top.id===9&&cpu.hand.includes(11))this.cast(1,cpu.hand.indexOf(11),top.target.x,top.target.y,null,top.target);
-        }
-      }
+      if(Number.isFinite(this.aiAt))this.respond(1);
       this.settle();
       if(this.result!==null)return;
       if(this.t+1e-8>=this.aiAt){this.cpu();this.aiAt=this.t+[7,4.5,2.6][this.level]}
@@ -1045,6 +1265,6 @@ const Battle = (() => {
       if(!a||!b||this.t>=MATCH_SECONDS){this.result=a===b?2:a>b?0:1;this.paused=true}
     }
   }
-  return {Game,cards,spells,W,H,home,pool,presets,validDeck,MATCH_SECONDS,secondsLeft,LEAF_RANGE,GAP,HAND_LIMIT,GEM_LIMIT,MINION,MINION_LIMIT,PRODUCTION,GROW,POISON,GUST,COLLAPSE,BLACK,RED,COUNTER,TAX,BLINK,RESCUE,BIND,SHADE,PRIEST,REVIVE,RECLAIM,EXILE,RECYCLE,RAISE,MILL,SPRING};
+  return {Game,cards,spells,flying,W,H,home,pool,presets,validDeck,MATCH_SECONDS,secondsLeft,LEAF_RANGE,GAP,HAND_LIMIT,GEM_LIMIT,MINION,MINION_LIMIT,PRODUCTION,GROW,POISON,GUST,COLLAPSE,BLACK,RED,COUNTER,TAX,BLINK,RESCUE,BIND,SHADE,PRIEST,REVIVE,RECLAIM,EXILE,RECYCLE,RAISE,MILL,SPRING};
 })();
 if(typeof module!=='undefined')module.exports=Battle;

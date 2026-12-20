@@ -204,13 +204,19 @@ test('aura follows a crystal to the grave and mill does not count as drawing',()
 
 test('every playable card appears in a valid preset and every spell has a resolving path',()=>{
  const {pool,spells}=require('./engine.js');
- assert.equal(pool.length,39);
+ assert.equal(pool.length,117);assert.equal(spells.length,67);assert.equal(presets.length,27);
+ assert.equal(new Set(pool.map(id=>cards[id].name)).size,117);
+ assert.equal(new Set(presets.map(d=>d.ids.slice().sort().join(','))).size,27);
+ for(const d of presets)assert.ok(d.tip&&validDeck(d.ids));
  for(const id of pool)assert.ok(presets.some(d=>d.ids.includes(id)));
  for(const c of spells){
   const g=new Game(),p=g.players[0];p.mana=c.id===18?0:6;p.hand[0]=c.id;
   const ally=g.add(0,'unit',2,2,7);ally.card=2;
   const enemy=g.add(1,'unit',2,4,4),gem=g.add(0,'gem',2,1,8),other=g.add(1,'gem',2,5,1);
-  const entry={id:1};g.players[c.id===EXILE?1:0].grave.push(entry);
+  const entry={id:c.id===118?9:1};g.players[c.id===EXILE?1:0].grave.push(entry);
+  if(c.id===113)p.base.hp=20;
+  if(c.id===115)g.add(0,'unit',21,5,7);
+  if(c.id===116)g.add(1,'unit',3,5,2);
   if(c.response)queue(g,1,9,ally);
   const move=c.id===15||c.id===BLINK,source=c.id===15?gem:c.id===BLINK?ally:null;
   const target=[ally,enemy,gem,other].find(v=>g.validTarget(0,c.id,v))||enemy;
@@ -259,6 +265,81 @@ test('losing a spell target explains the failure and consumes the spell once',()
  assert.equal(failure.length,1);assert.match(failure[0].reason,/対象がいなくなりました/);
  assert.ok(g.history.some(e=>e.text.includes(failure[0].reason)));
  assert.equal(g.players[0].grave.filter(e=>e.id===9).length,1);verify(g);
+});
+test('all 39 new monsters can be summoned and crystallized with their own health',()=>{
+ for(const c of require('./expansion.js').units){
+  for(const gem of [false,true]){
+   const g=new Game(),p=g.players[0];p.hand[0]=c.id;p.mana=6;
+   assert.equal(g.place(0,0,gem,2,8),'',c.name);
+   const v=g.at(2,8);
+   assert.equal(v.hp,c.hp);assert.equal(v.type,gem?'gem':'unit');
+   assert.equal(p.mana,gem?6:c.enter==='gold'?3:6-c.cost,c.name);
+   if(c.enter==='study'&&!gem){assert.equal(p.deck.length,32);assert.notEqual(p.hand[0],null)}
+   else assert.equal(p.hand[0],null);
+   const old=p.deck.length;
+   g.hurt(v,30,true);g.hurt(v,30,true);
+   assert.equal(g.units.filter(u=>u.hp&&u.key===v.key).length,0);
+   if(c.id===68)assert.equal(p.deck.length,old+(gem?1:2));
+   else assert.equal(p.grave.filter(x=>x.id===c.id).length,1,c.name);
+  }
+ }
+});
+test('hand-only trigger, shield on entry, crystal death, suppression and respawn',()=>{
+ const g=new Game(),p=g.players[0],q=g.players[1];p.hand[0]=64;
+ assert.equal(g.place(0,0,false,2,8),'');assert.equal(q.deck.length,31);
+ g.hurt(g.at(2,8),4);const entry=p.grave.at(-1);
+ assert.equal(fromGrave(g,0,119,[entry]),'');play(g,4);
+ const v=g.troops(0)[0];assert.equal(v.id,64);assert.equal(v.max,5);assert.equal(q.deck.length,31);
+ const gem=g.add(0,'gem',64,1,8);g.hurt(gem,9);g.hurt(gem,9);assert.equal(q.deck.length,29);
+ const silent=g.add(0,'gem',64,5,8);silent.muted=12;g.hurt(silent,5);assert.equal(q.deck.length,29);
+ p.hand[2]=53;p.mana=3;assert.equal(g.place(0,2,false,0,7),'');
+ assert.equal(g.at(0,7).blocks,1);
+});
+test('new targeting, shields and piercing obey allegiance and unit types',()=>{
+ const g=new Game(),a=g.add(0,'unit',51,1,7),f=g.add(1,'unit',49,5,2),gem=g.add(0,'gem',2,4,8);
+ for(const [id,v] of [[82,a],[100,f],[98,f],[96,gem],[85,gem],[101,g.players[0].base]]){
+   const p=g.players[0];p.hand[0]=id;p.mana=6;
+   assert.ok(g.cast(0,0,v.x,v.y));assert.equal(p.hand[0],id);assert.equal(p.mana,6);
+ }
+ f.shield=20;f.blocks=2;queue(g,0,83,f);play(g,4);assert.equal(f.hp,4);assert.equal(f.blocks,2);
+ queue(g,0,85,f);play(g,4);assert.equal(f.hp,0);
+});
+test('aerial defense and permanent upgrades allow interception and lifelink',()=>{
+ const g=new Game(),a=g.add(0,'unit',43,1,6),b=g.add(1,'unit',47,1,4);b.next=30;
+ assert.ok(g.command(a,1,4));g.players[0].mana=6;
+ queue(g,0,104,a);play(g,1);assert.equal(g.command(a,1,4),'');assert.equal(g.attackPower(a),3);
+ queue(g,0,105,a);play(g,4);assert.ok(a.link);assert.equal(a.max,4);
+ queue(g,1,89,a);play(g,1);assert.equal(g.attackPower(a),1);
+ queue(g,0,102,a);play(g,1);assert.equal(g.attackPower(a),3);
+});
+test('frost and meteor affect the intended areas and can hit an ally',()=>{
+ const g=new Game(),p=g.players[0];p.mana=6;
+ const a=g.add(0,'unit',2,1,4),b=g.add(1,'unit',2,2.5,4),c=g.add(1,'gem',2,1.75,3.2);
+ p.hand[0]=91;p.hand[1]=92;assert.equal(g.cast(0,0,1.75,4),'');play(g,1);
+ assert.ok(b.bound>g.t&&!a.bound);
+ assert.equal(g.cast(0,1,1.75,4),'');play(g,4);
+ assert.equal(c.hp,12);assert.equal(b.hp,8);assert.equal(a.hp,7); // enemy rock crystal absorbs one damage
+});
+test('grave spells check card kind, and restoration cannot recycle itself',()=>{
+ const g=new Game(),p=g.players[0],m={id:1},a={id:82},b={id:83},c={id:102};
+ p.grave.push(m,a,b,c);
+ assert.ok(fromGrave(g,0,118,[m]));assert.ok(fromGrave(g,0,119,[a]));
+ assert.equal(fromGrave(g,0,118,[a]),'');play(g,4);assert.equal(p.hand[0],82);
+ queue(g,0,120);play(g,4);assert.deepEqual(p.deck.slice(-2),[118,102]);assert.deepEqual(p.grave.map(e=>e.id),[1,83,120]);
+});
+test('crystal activation cannot be funded twice and shield does not stop a sacrifice',()=>{
+ const g=new Game(),u=g.add(0,'gem',57,1,5),v=g.add(1,'unit',2,2,5);
+ u.blocks=1;u.shield=20;g.players[0].mana=0;queue(g,0,16,u);queue(g,0,16,u);play(g,1);
+ assert.equal(v.hp,10);assert.equal(u.hp,0);assert.equal(g.players[0].mana,2.23);
+});
+test('both CPUs resolve the relocation before detonating their own trap',()=>{
+ for(const s of [0,1]){
+  const g=new Game(),p=g.players[s],base=g.players[1-s].base;
+  p.hand=[15,16,null,null,null,null,null];
+  g.add(s,'gem',0,1,s?2:7);assert.equal(g.tryMagic(s),true);
+  assert.deepEqual(g.stack.map(x=>x.id),[16,15]);
+  play(g,1.1);assert.equal(base.hp,27);assert.equal(g.gems(s).length,0);
+ }
 });
 test('all scripts and style sheets are in the offline cache',()=>{
  const fs=require('node:fs'),path=require('node:path');
