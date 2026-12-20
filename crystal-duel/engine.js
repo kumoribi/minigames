@@ -1,7 +1,10 @@
 'use strict';
 const Battle = (() => {
   // All rules share one simulation clock. Only the frame loop and UI convert seconds.
-  const RATE=0.5, MATCH_SECONDS=240, DRAW_SECONDS=5, HAND_LIMIT=7;
+  const RATE=0.5, MATCH_SECONDS=240, HAND_LIMIT=7;
+  const DRAW_SECONDS=10*RATE, LATE_DRAW_START=120*RATE, LATE_DRAW_SECONDS=20*RATE;
+  // Advance from the scheduled time so the draw at 2:00 is followed by 2:20.
+  const nextDrawAfter=at=>at+(at>=LATE_DRAW_START?LATE_DRAW_SECONDS:DRAW_SECONDS);
   const CAP_STEP=15, CAP_MAX=10, GEM_LIMIT=4, GEM_BONUS=.15;
   const secondsLeft=duration=>Math.max(0,Math.ceil(duration/RATE-1e-8));
   const MINION=22, MINION_LIMIT=4, PRODUCTION=15;
@@ -18,6 +21,8 @@ const Battle = (() => {
   ].map(([name,atk,hp,speed,cost,range,info],id)=>({id,name,atk,hp,speed,cost,range,info}));
   // IDs 19–22 are creatures. Existing decks keep global wind at 13.
   const GROW=23, POISON=24, GUST=25, COLLAPSE=26, BLACK=27, RED=28;
+  // Maximum cards spent from our deck, including three milled by 深淵の研究.
+  const EXTRA_DRAWS={[RED]:2,99:2,106:1,111:2,112:5};
   const COUNTER=29,TAX=30,BLINK=31,RESCUE=32,BIND=33;
   const REVIVE=34,RECLAIM=35,EXILE=36,RECYCLE=37,RAISE=38,MILL=41,SPRING=42;
   const POISON_INTERVAL=1, POISON_DURATION=6;
@@ -1028,7 +1033,19 @@ const Battle = (() => {
       this.support(u);
       this.resolve([u]);
     }
+    remainingDraws(){
+      let n=0;
+      for(let at=this.nextDraw;at<=MATCH_SECONDS;at=nextDrawAfter(at))n++;
+      return n;
+    }
+    drawMargin(s){
+      // Only count cards and visible effects. Never inspect the next card.
+      let margin=this.players[s].deck.length-this.remainingDraws();
+      for(const e of this.stack)if(e.s===s)margin-=EXTRA_DRAWS[e.id]||0;
+      return margin;
+    }
     tryMagic(s=1){
+      const margin=this.drawMargin(s);
       const p=this.players[s],allies=this.units.filter(u=>u.s===s&&u.type==='unit'&&u.hp>0),
         foes=this.units.filter(u=>u.s!==s&&!u.hidden&&u.type==='unit'&&u.hp>0),
         gems=this.gems(s),rivals=this.gems(1-s);
@@ -1052,12 +1069,18 @@ const Battle = (() => {
           this.cast(s,move,dst.x,dst.y,bomb);return true;
         }
       }
-      for(let i=0;i<p.hand.length;i++){
+      const slots=[...p.hand.keys()];
+      if(margin<0){
+        // Prefer returning cards to the deck while the deficit can still be covered.
+        const priority=i=>p.hand[i]===RECYCLE?2:p.hand[i]===120?1:0;
+        slots.sort((a,b)=>priority(b)-priority(a));
+      }
+      for(const i of slots){
         const id=p.hand[i];
         if(id==null||!cards[id].spell||p.mana<cards[id].cost)continue;
-        if(p.deck.length<=7&&[RED,99,106,111,112].includes(id))continue;
+        if(EXTRA_DRAWS[id]&&margin<EXTRA_DRAWS[id])continue;
         if(cards[id].limit){
-          if(id===RECYCLE&&p.deck.length>8)continue;
+          if(id===RECYCLE&&margin>=0)continue;
           const list=this.graveChoices(s,id).sort((a,b)=>cards[b.id].cost-cards[a.id].cost);
           if(id===RAISE&&list.length<2)continue;
           if(list.length&&!this.cast(s,i,undefined,undefined,null,null,list.slice(0,cards[id].limit)))return true;
@@ -1080,7 +1103,7 @@ const Battle = (() => {
           case 94:aim=rivals.find(u=>near(u,foes,2))||foes.find(u=>!flying(u)&&u.hp<=2);break;
           case 95:case 96:aim=rivals.find(u=>near(u,foes,1.5))||rivals[0];break;
           case 97:case 98:aim=gems.find(u=>u.hp<u.max||near(u,foes,2.5));break;
-          case 99:aim=p.deck.length>3&&p.hand.includes(null)&&gems.find(u=>u.hp<=2&&gems.length>1);break;
+          case 99:aim=p.hand.includes(null)&&gems.find(u=>u.hp<=2&&gems.length>1);break;
           case 100:case 101:case 104:case 105:case 106:
             aim=allies.filter(u=>u.hp>=2&&(id!==105||!u.link&&!cards[u.id].link&&u.id!==PRIEST))
               .sort((a,b)=>b.hp-a.hp)[0];break;
@@ -1090,13 +1113,16 @@ const Battle = (() => {
           case 108:aim=allies.find(u=>u.shield<=this.t&&near(u,foes,2));break;
           case 109:aim=allies.find(u=>allies.some(v=>v!==u&&within(u,v,2)));break;
           case 110:aim=foes.find(u=>u.hp===1)||rivals.find(u=>!u.known);break;
-          case 111:case 112:if(p.deck.length>(id===112?7:3)&&p.hand.includes(null))aim=p.base;break;
+          case 111:case 112:if(p.hand.includes(null))aim=p.base;break;
           case 113:if(p.base.hp<=26)aim=p.base;break;
           case 114:if(this.players[1-s].deck.length||p.base.hp<=28)aim=p.base;break;
           case 115:if(allies.some(u=>[MINION,21].includes(u.id)))aim=p.base;break;
           case 116:if(foes.some(flying))aim=p.base;break;
           case 117:if(p.base.hp<27)aim=allies.find(u=>u.hp<=4&&(cards[u.id].death||[19,20,21,MINION].includes(u.id)));break;
-          case 120:if(p.grave.some(entry=>cards[entry.id].spell))aim=p.base;break;
+          case 120:
+            // Restoring just one spell breaks even after the mandatory draw.
+            if(p.grave.filter(entry=>cards[entry.id].spell).length>=(margin<0?2:1))aim=p.base;
+            break;
           case COLLAPSE:
             if(foes.length>=allies.length+2&&foes.reduce((n,u)=>n+u.hp,0)>allies.reduce((n,u)=>n+u.hp,0)+4)aim=p.base;
             break;
@@ -1157,9 +1183,10 @@ const Battle = (() => {
       const cap=this.cap(s);
       const available=p.hand.filter(id=>id!=null);
       if(!available.length)return;
+      const preserve=this.drawMargin(s)<=0;
       if(!cast&&p.deck.length&&this.t>=p.swapAt){
         const unused=available.filter(id=>cards[id].spell&&!cards[id].response&&
-          !(p.deck.length<=10&&(id===RECYCLE||id===120)));
+          !(preserve&&(id===RECYCLE||id===120)));
         if(unused.length)this.exchange(s,p.hand.indexOf(unused[Math.floor(this.random()*unused.length)]));
         else if(!army.length){
           // Choose only from our hand. The next draw is private until the exchange.
@@ -1183,7 +1210,13 @@ const Battle = (() => {
           if(trap&&cards[u.id].range===2)this.command(u,trap.x,trap.y);
         }
       }
-      const options=(gem?spare:monsters).map(id=>cards[id]).filter(c=>gem||c.cost<=p.mana);
+      let options=(gem?spare:monsters).map(id=>cards[id]).filter(c=>gem||c.cost<=p.mana);
+      if(preserve){
+        const safe=options.filter(c=>gem?!['study','sow'].includes(c.rune):
+          !['study','sow'].includes(c.enter)&&c.death!=='study');
+        // Still defend with the only available unit, unless summoning it loses immediately.
+        options=safe.length?safe:options.filter(c=>gem||c.enter!=='study'||p.deck.length>0);
+      }
       if(!options.length)return;
       const wantsScout=this.units.some(v=>v.s!==s&&v.type==='gem'&&this.visible(v,s)===null)&&!this.units.some(v=>v.s===s&&v.id===3);
       const airThreat=this.units.some(u=>u.s!==s&&!u.hidden&&flying(u))&&
@@ -1222,9 +1255,9 @@ const Battle = (() => {
       const start=this.t;
       this.t=Math.round((this.t+dt)*3e9)/3e9;
       // Skipped draws expire even when both hands are full. Never shift a held card.
-      while(this.nextDraw<=this.t+1e-8){
+      while(this.nextDraw<=MATCH_SECONDS&&this.nextDraw<=this.t+1e-8){
         for(const p of this.players)this.drawCards(p,1);
-        this.nextDraw+=DRAW_SECONDS;
+        this.nextDraw=nextDrawAfter(this.nextDraw);
         if(this.players.some(p=>p.exhausted)){this.checkResult();return}
       }
       this.regenerate(0,start);

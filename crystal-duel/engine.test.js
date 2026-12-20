@@ -40,13 +40,76 @@ test('field cards leave once, even through death triggers, tokens never enter gr
  assert.equal(g.place(0,take(g,1),false,1,8),'');
  g.hurt(g.troops(0)[0],5);assert.deepEqual(p.grave.map(e=>e.id),[20,1]);verify(g);
 });
-test('draw every ten seconds, no catch up, pause and finite mana',()=>{
+test('opening draws every ten seconds, no catch up, pause and finite mana',()=>{
  const g=new Game(),p=g.players[0];p.mana=0;
  assert.equal(p.base.hp,30);g.advanceReal(8);assert.equal(p.mana,0);
  play(g,5);assert.equal(p.mana,1);play(g,5);assert.equal(p.deck.length,33);
  g.place(0,take(g,2),true,0,8);play(g,5);assert.equal(p.mana,3);
  assert.equal(p.deck.length,33);play(g,5);assert.equal(p.deck.length,32);
  play(g,10);assert.equal(g.cap(0),4);assert.equal(p.mana,3);play(g,4);assert.equal(p.mana,3.92);verify(g);
+});
+test('both sides draw at 120 then 140 seconds, pause and full hands do not bank draws',()=>{
+ const g=new Game();
+ assert.equal(g.remainingDraws(),30);
+ play(g,110);
+ for(const p of g.players)p.hand.fill(null);
+ play(g,9.95);
+ for(const p of g.players)assert.equal(p.deck.length,33);
+ play(g,.05);
+ for(const p of g.players)assert.equal(p.deck.length,32);
+ assert.equal(g.remainingDraws(),18);
+ g.paused=true;g.advanceReal(30);
+ play(g,10);
+ for(const p of g.players)assert.equal(p.deck.length,32);
+ play(g,10);
+ for(const p of g.players)assert.equal(p.deck.length,31);
+ assert.equal(g.remainingDraws(),17);
+});
+test('eight minutes allow 30 draws, with room for three extra cards but not a fourth',()=>{
+ for(const removed of [0,3,4]){
+  const g=new Game(),p=g.players[1];
+  g.discardTop(1,removed);
+  g.paused=false;g.aiAt=Infinity;
+  for(let seconds=10;seconds<=480;seconds+=10){
+   for(const side of g.players)side.hand[0]=null;
+   g.advanceReal(10);
+   const count=seconds<=120?seconds/10:12+Math.floor((seconds-120)/20);
+   assert.equal(g.players[0].deck.length,33-count);
+   assert.equal(p.deck.length,Math.max(0,33-removed-count));
+   if(seconds<480)assert.equal(g.result,null);
+  }
+  assert.equal(g.remainingDraws(),0);
+  assert.equal(g.reason,removed===4?'敵軍の山札切れ':'時間切れ');
+ }
+});
+test('CPU budgets pending spells and future draws and recycles a projected shortfall',()=>{
+ const g=new Game(),p=g.players[1];
+ p.hand=[111,111,null,null,null,null,null];p.mana=8;
+ assert.ok(g.tryMagic());
+ assert.equal(g.tryMagic(),false);
+ play(g,4);
+ assert.equal(p.deck.length,31);
+ assert.equal(g.tryMagic(),false);
+ p.hand=[111,null,null,null,null,null,null];
+ play(g,6);
+ assert.equal(g.tryMagic(),false);
+ p.hand.fill(1);play(g,10); // A skipped draw frees one card.
+ p.hand=[111,null,null,null,null,null,null];
+ assert.ok(g.tryMagic());
+ play(g,4);
+ assert.equal(g.drawMargin(1),0);
+ g.discardTop(1,4);
+ p.hand=[111,RECYCLE,null,null,null,null,null];p.mana=3;
+ assert.ok(g.tryMagic());assert.equal(g.stack.at(-1).id,RECYCLE);
+ play(g,4);assert.equal(g.drawMargin(1),1);
+});
+test('CPU can use a short deck late, but avoids a lethal summon on an empty deck',()=>{
+ const g=new Game(),p=g.players[1];
+ play(g,460);p.deck=[1,1,1];p.hand=[111,null,null,null,null,null,null];
+ assert.equal(g.remainingDraws(),1);assert.ok(g.tryMagic());play(g,4);
+ assert.equal(p.deck.length,1);
+ p.deck=[];p.hand=[63,null,null,null,null,null,null];g.cpu();
+ assert.equal(g.result,null);assert.equal(p.hand[0],63);
 });
 test('exchange conserves cards. Empty deck only loses on a required draw, simultaneous loss ties',()=>{
  for(const loser of [0,1,2]){
