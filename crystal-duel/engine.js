@@ -1,0 +1,1031 @@
+'use strict';
+const Battle = (() => {
+  // All rules share one simulation clock. Only the frame loop and UI convert seconds.
+  const RATE=0.5, MATCH_SECONDS=240, DRAW_SECONDS=5, HAND_LIMIT=7;
+  const CAP_STEP=15, CAP_MAX=10, GEM_LIMIT=4, GEM_BONUS=.15;
+  const secondsLeft=duration=>Math.max(0,Math.ceil(duration/RATE-1e-8));
+  const MINION=22, MINION_LIMIT=4, PRODUCTION=15;
+  const MOVE_SECONDS=3, RECOVERY_SECONDS=3, LEAF_SECONDS=6, LEAF_RANGE=2;
+  // name, attack, health, speed, mana, base attack range, rules
+  const cards = [
+    ['爆裂スライム',3,1,3,2,1,'接敵で自爆。破壊時も半径1以内の敵に3ダメージ'],
+    ['氷狼',2,3,5,2,1,'高速で目標を追う近接型'],
+    ['岩の守護者',1,12,1,4,1,'耐久12の前衛。晶石の壁にも最適'],
+    ['偵察フクロウ',1,2,5,2,2,'半径2以内の敵晶石を見破る。射程2'],
+    ['若葉の精',1,2,3,1,1,'負傷した味方を追従。半径'+LEAF_RANGE+'以内で耐久割合が最低の味方1体を即座に2回復。再使用'+secondsLeft(LEAF_SECONDS)+'秒（自身・本陣以外）'],
+    ['赤竜',3,8,3,5,2,'射程2の遠距離攻撃'],
+    ['溶岩の巨人',3,15,2,6,1,'攻撃3・耐久15の大型前衛']
+  ].map(([name,atk,hp,speed,cost,range,info],id)=>({id,name,atk,hp,speed,cost,range,info}));
+  // IDs 19–22 are creatures. Existing decks keep global wind at 13.
+  const GROW=23, POISON=24, GUST=25, COLLAPSE=26, BLACK=27, RED=28;
+  const COUNTER=29,TAX=30,BLINK=31,RESCUE=32,BIND=33;
+  const REVIVE=34,RECLAIM=35,EXILE=36,RECYCLE=37,RAISE=38,MILL=41,SPRING=42;
+  const POISON_INTERVAL=1, POISON_DURATION=6;
+  const spells=[
+    ['雷撃',1,'敵単体','敵1体に5ダメージ'],
+    ['火球',2,'範囲','半径1.5以内の敵に3ダメージ',1.5],
+    ['マナシールド',1,'味方','12秒間、味方1体の被ダメージを2回まで無効化'],
+    ['帰還',1,'味方','味方1体を本陣の隣へ転送し、耐久を最大6回復して防衛'],
+    ['大突風',3,'敵全体','敵モンスターとミニオン全体を敵陣へ最大距離5押す'],
+    ['引力',2,'範囲','半径2.5以内の敵だけを中心へ最大距離2引く',2.5],
+    ['晶石移設',0,'自晶石','敵陣を含む空き位置へ移設し耐久＋4。生産進捗を維持'],
+    ['強制起動',0,'自晶石','自分の晶石を破壊し、破壊時特性を発動。マナ＋2'],
+    ['魔力遮断',1,'敵晶石','敵晶石の回復・加速・生産・特性を20秒停止'],
+    ['魔力の前借り',0,'マナ','マナ＋4（上限まで）。自然回復を10秒停止']
+  ].map(([name,cost,kind,info,radius=0],i)=>({id:9+i,name,cost,kind,info,radius,spell:true}));
+  spells.push(
+    {id:GROW,name:'巨大化',cost:2,kind:'味方',info:'味方1体の攻撃・現在耐久・最大耐久を永続＋2。重ね掛け可'},
+    {id:POISON,name:'毒エリア',cost:3,kind:'範囲',radius:2,info:'半径2の敵味方に2秒ごとに1ダメージ。12秒間、重複なし'},
+    {id:GUST,name:'突風',cost:1,kind:'敵単体',info:'敵1体を敵陣へ最大距離5押す'},
+    {id:COLLAPSE,name:'大崩壊',cost:6,kind:'全体',info:'敵味方の全ユニットを破壊。晶石・本陣は対象外。破壊時能力は発動'},
+    {id:BLACK,name:'黒の祭壇',cost:0,kind:'生け贄',info:'味方1体を生け贄にしてマナ＋2。上限超過可'},
+    {id:RED,name:'赤の祭壇',cost:0,kind:'生け贄',info:'味方1体を生け贄にして2枚引く。手札7枚まで'},
+    {id:COUNTER,name:'呪文破棄',cost:2,kind:'対応',info:'直前の敵魔法を打ち消す'},
+    {id:TAX,name:'魔力徴収',cost:1,kind:'対応',info:'相手が追加で2マナを支払わなければ、直前の敵魔法を打ち消す'},
+    {id:BLINK,name:'瞬間移動',cost:1,kind:'転送',info:'味方1体を盤面の空き位置へ転送'},
+    {id:RESCUE,name:'退避',cost:1,kind:'味方',info:'戦場の味方モンスターカード1枚を手札に戻す'},
+    {id:BIND,name:'時間拘束',cost:2,kind:'敵単体',info:'敵1体の行動を6秒間停止'},
+    {id:REVIVE,name:'死者蘇生',cost:4,kind:'墓地',limit:1,info:'自分の墓地のモンスター1体を本陣のそばに復活'},
+    {id:RECLAIM,name:'回収',cost:2,kind:'墓地',limit:1,info:'墓地からカード1枚を手札に戻す'},
+    {id:EXILE,name:'墓荒らし',cost:1,kind:'敵墓地',limit:3,info:'相手の墓地から最大3枚を追放'},
+    {id:RECYCLE,name:'再循環',cost:3,kind:'墓地',limit:5,info:'墓地から最大5枚を選び山札に混ぜる'},
+    {id:RAISE,name:'死霊術',cost:5,kind:'墓地',limit:3,info:'墓地からコスト2以下のモンスターを最大3体復活'},
+    {id:MILL,name:'忘却の潮',cost:3,kind:'山札',info:'敵の山札の上から最大4枚を墓地へ送る'},
+    {id:SPRING,name:'晶脈の泉',cost:2,kind:'永続',info:'味方晶石1個に付与。マナ自然回復速度＋20％。重複不可'}
+
+  );
+  for(const spell of spells){
+    spell.spell=true;
+    spell.seconds=spell.id===COLLAPSE?6:
+      [11,12,15,16,18,GROW,GUST,BLACK,RED,COUNTER,BLINK,RESCUE,EXILE].includes(spell.id)?1:4;
+    spell.response=spell.id===COUNTER||spell.id===TAX;
+  }
+  // IDs 7 and 8 are reserved for the crystal and stronghold sprites.
+  for(const c of spells)cards[c.id]=c;
+  cards[19]={id:19,name:'黄金スライム',atk:1,hp:1,speed:4,cost:1,range:1,info:'破壊時にマナ＋2（上限まで）'};
+  cards[20]={id:20,name:'分裂スライム',atk:1,hp:1,speed:3,cost:2,range:1,info:'破壊時、周囲の空き位置に子を最大2体出す'};
+  cards[21]={id:21,name:'子スライム',atk:1,hp:1,speed:3,cost:0,range:1,info:'分裂で出現。子は分裂しない'};
+  cards[MINION]={id:MINION,name:'ミニオン',atk:1,hp:1,speed:2,cost:0,range:1,info:'分裂晶石から30秒ごとに出現。自動進軍し、各軍4体まで'};
+  const SHADE=39,PRIEST=40;
+  cards[SHADE]={id:SHADE,name:'影牙の狼',atk:1,hp:2,speed:3,cost:4,range:1,info:'潜伏・接死。攻撃準備まで隠れ、ダメージを与えた敵ユニットを破壊'};
+  cards[PRIEST]={id:PRIEST,name:'暁の司祭',atk:1,hp:4,speed:2,cost:3,range:1,info:'先制・絆魂。準備0.5秒、与えた実ダメージだけ本陣を回復'};
+  const traits=['','速攻（召喚酔いなし）','警戒・到達（疲労中も足止め、飛行を迎撃）','飛行（地上部隊を通過）','再生（6秒ごとに自分も1回復）','飛行（地上部隊を通過）','貫通（余剰ダメージが後方に届く）'];
+  const crystals={0:'破壊時に自爆',1:'半径2の移動速度＋25％',2:'半径2の味方ユニットの被害を1軽減（最低1）',
+    3:'半径2の敵晶石を偵察',4:'負傷した味方を治療',5:'8秒ごとに半径2の敵1体に2ダメージ',
+    19:'破壊時マナ＋2',20:'30秒ごとにミニオンを生産、破壊時に分裂'};
+  const pool=[0,1,2,3,4,5,6,19,20,SHADE,PRIEST,...spells.map(c=>c.id)];
+  for(const id of pool){
+    const c=cards[id];
+    if(c.spell)continue;
+    c.crystal=crystals[id]||'マナ加速と回復';
+    c.info=(traits[id]?traits[id]+'。':'')+c.info+'。晶石：'+c.crystal;
+  }
+  const flying=u=>u.type==='unit'&&(u.id===3||u.id===5);
+  const presets=[
+    ['バランス型',[0,1,2,3,4,5,6,19,20,9,10,11,12,13,16,COUNTER,GROW,POISON,GUST,RED]],
+    ['速攻型',[0,0,1,1,3,SHADE,4,19,19,20,20,9,10,11,13,18,GUST,GROW,BLINK,RED]],
+    ['重量級',[1,2,2,3,4,PRIEST,5,5,6,6,19,20,SPRING,10,11,12,BIND,18,GROW,BLACK]],
+    ['自爆コンボ',[0,0,1,2,3,4,19,19,20,20,10,13,14,15,16,16,COLLAPSE,BLACK,RED,RED]],
+    ['魔法制御型',[1,2,3,4,5,19,20,9,COUNTER,10,11,TAX,13,14,RESCUE,GROW,POISON,GUST,COLLAPSE,RED]],
+    ['墓地再生型',[0,1,2,3,4,5,6,19,20,20,RED,BLACK,REVIVE,REVIVE,RECLAIM,EXILE,RECYCLE,RAISE,COLLAPSE,11]],
+    ['晶石要塞型',[1,2,2,3,4,4,5,5,6,20,PRIEST,10,11,12,13,15,17,COUNTER,RECYCLE,RECLAIM]],
+    ['増殖型',[0,1,1,2,3,4,19,19,20,20,PRIEST,11,14,15,16,GROW,RED,BLACK,RAISE,RAISE]],
+    ['山札破壊型',[2,2,3,4,5,19,20,MILL,MILL,COUNTER,COUNTER,TAX,EXILE,RECLAIM,RECYCLE,13,10,11,COLLAPSE,BIND]]
+  ].map(([name,ids])=>({name,ids:ids.concat(ids)}));
+  function validDeck(ids,draft=false){
+    if(!Array.isArray(ids)||ids.length>40||(!draft&&ids.length!==40))return false;
+    const counts=new Map();
+    for(const id of ids){
+      const n=(counts.get(id)||0)+1;
+      if(!pool.includes(id)||n>4)return false;
+      counts.set(id,n);
+    }
+    return true;
+  }
+  const W=7,H=10;
+  // World coordinates retain the former centre spacing as one distance unit.
+  const GAP=.9, EPS=1e-8;
+  const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+  const within=(a,b,range)=>distance(a,b)<=range+EPS;
+  const inside=(x,y)=>Number.isFinite(x)&&Number.isFinite(y)&&x>=0&&x<=W-1&&y>=0&&y<=H-1;
+  const home=(side,y)=>side?y<=2.5:y>=H-3.5;
+  const clamp=(value,max)=>Math.min(max,Math.max(0,value));
+  function toward(a,b,length){
+    const d=distance(a,b);
+    if(d<=length+EPS)return {x:b.x,y:b.y};
+    return {x:a.x+(b.x-a.x)*length/d,y:a.y+(b.y-a.y)*length/d};
+  }
+  // Sweep the moving body's centre along the entire segment, including its ends.
+  function clear(a,b,bodies,ignore){
+    const dx=b.x-a.x,dy=b.y-a.y,len=dx*dx+dy*dy;
+    for(const v of bodies){
+      if(v===ignore||v.hp<=0)continue;
+      const x=v.x-a.x,y=v.y-a.y;
+      const t=len?clamp((x*dx+y*dy)/len,1):0;
+      if((x-dx*t)**2+(y-dy*t)**2<GAP*GAP-EPS)return false;
+    }
+    return true;
+  }
+  const steps=[[0,-1],[0,1],[-1,0],[1,0],[-1,-1],[1,-1],[-1,1],[1,1]];
+  class Game {
+    constructor(open=false,level=1,seed=1,deck=presets[0].ids){
+      if(!validDeck(deck))throw new Error('デッキは40枚、同名は4枚までです');
+      this.beforeStart=true;
+      this.formationOpen=open;
+      this.seed=seed; this.level=level; this.t=0; this.paused=true; this.result=null;
+      this.history=[];this.stack=[];this.zones=[]; this.units=[]; this.serial=0; this.events=[]; this.aiAt=[5,3,1.5][level];
+      this.nextPulse=RECOVERY_SECONDS;this.nextDraw=DRAW_SECONDS;
+      this.players=[0,1].map(side=>({
+        mana:3,ready:0,freeze:0,swapAt:0,hand:[],grave:[],exile:[],exhausted:false,deck:side?[]:deck.slice(),redraw:true,
+        base:this.add(side,'base',8,3,side?0:9)
+      }));
+      for(const p of this.players){
+        if(p===this.players[1]){
+          this.cpuPreset=Math.floor(this.random()*presets.length);
+          p.deck=presets[this.cpuPreset].ids.slice();
+        }
+        this.shuffle(p.deck);
+        p.hand=p.deck.splice(0,HAND_LIMIT);
+      }
+      const cpu=this.players[1];
+      const replace=cpu.hand.flatMap((id,i)=>cards[id].spell||cards[id].cost>3?[i]:[]);
+      if(replace.length)this.mulligan(1,replace);
+      if(open) for(const s of [0,1]){
+        const row=s?1:8;
+        const ids=s?[4,2,[0,19,20][Math.floor(this.random()*3)]]:[2,0,4];
+        if(s)this.shuffle(ids);
+        ids.forEach((id,i)=>this.add(s,'gem',id,1+i*2,row));
+        this.add(s,'unit',1,s?1:2,s?3:6);
+        this.add(s,'unit',2,s?3:5,s?3:6);
+      }
+    }
+    random(){
+      this.seed=(Math.imul(this.seed,1664525)+1013904223)>>>0;
+      return this.seed/4294967296;
+    }
+    shuffle(list){
+      for(let i=list.length-1;i>0;i--){
+        const j=Math.floor(this.random()*(i+1));
+        [list[i],list[j]]=[list[j],list[i]];
+      }
+    }
+    canRedraw(s){
+      return this.beforeStart&&this.paused&&this.t===0&&this.result===null&&this.players[s].redraw;
+    }
+    mulligan(s,slots){
+      if(!this.canRedraw(s))return '引き直しは開戦前の最初の1回のみです';
+      if(!Array.isArray(slots)||!slots.length||new Set(slots).size!==slots.length||
+        slots.some(i=>!Number.isInteger(i)||i<0||i>=HAND_LIMIT))return '引き直すカードを選択';
+      const p=this.players[s];
+      // Draw the full batch before putting any discarded copy back.
+      const returned=[];
+      for(const i of [...slots].sort((a,b)=>a-b)){
+        returned.push(p.hand[i]);p.hand[i]=p.deck.shift();
+      }
+      p.deck.push(...returned);
+      this.shuffle(p.deck);
+      p.redraw=false;
+      return '';
+    }
+    spend(p,i,exchange=false){
+      p.redraw=false;
+      if(exchange)p.deck.push(p.hand[i]);
+      p.hand[i]=exchange?p.deck.shift():null;
+    }
+    exchange(s,i){
+      const p=this.players[s];
+      if(this.result!==null)return '対戦は終了しました';
+      if(!Number.isInteger(i)||i<0||i>=p.hand.length||p.hand[i]==null)return '交換するカードを選択';
+      if(!p.deck.length)return '山札が空です';
+      if(this.t+1e-8<p.swapAt)return '交換まであと'+secondsLeft(p.swapAt-this.t)+'秒';
+      this.spend(p,i,true);
+      p.swapAt=this.t+15;
+      return '';
+    }
+    canArrange(){
+      return this.formationOpen&&this.paused&&this.t===0&&this.result===null;
+    }
+    arrange(u,x,y){
+      if(!this.canArrange())return '布陣は開戦・カード使用前のみです';
+      if(!this.units.includes(u)||u.id===MINION||u.s||u.type==='base')return '青のモンスターか晶石を選択';
+      if(!inside(x,y)||y<(u.type==='gem'?6.5:5.5))return u.type==='gem'?'晶石は下側30％のみ':'モンスターは下側40％のみ';
+      if(!this.free(x,y,u))return '空き位置を選択';
+      Object.assign(u,{x,y,order:null});
+      return '';
+    }
+    add(s,type,id,x,y){
+      if(type==='gem'&&this.gems(s).length>=GEM_LIMIT)return null;
+      if(id===MINION&&(type!=='unit'||this.minions(s).length>=MINION_LIMIT))return null;
+      const hp=type==='base'?30:cards[id].hp;
+      const u={key:++this.serial,s,type,id,x,y,hp,max:hp,hidden:id===SHADE&&type==='unit',known:type!=='gem',since:this.t,next:this.t,sleep:this.t+(id===1?0:.45),
+        growth:0,heal:this.t,order:null,guard:false,advance:id===MINION,escort:null,windup:null,shield:0,blocks:0,muted:0};
+      if(type==='gem')u.production=0;
+      this.units.push(u); return u;
+    }
+    free(x,y,ignore){
+      return inside(x,y)&&clear({x,y},{x,y},this.units,ignore);
+    }
+    at(x,y){
+      let hit,best=.5+EPS;
+      for(const u of this.units){
+        const d=distance(u,{x,y});
+        if(u.hp>0&&d<=best){best=d;hit=u}
+      }
+      return hit;
+    }
+    cap(side,time=this.t){return Math.min(CAP_MAX,3+Math.floor(time/CAP_STEP))}
+    capWait(){return this.cap()===CAP_MAX?0:secondsLeft((this.cap()-2)*CAP_STEP-this.t)}
+    gems(s){return this.units.filter(u=>u.s===s&&u.type==='gem'&&u.hp>0)}
+    minions(s){return this.units.filter(u=>u.s===s&&u.id===MINION&&u.hp>0)}
+    troops(s){return this.units.filter(u=>u.s===s&&u.type==='unit'&&u.id!==MINION&&u.hp>0)}
+    produce(start){
+      for(const gem of this.units){
+        if(gem.type!=='gem'||gem.hp<=0||gem.muted>this.t||![5,20].includes(gem.id))continue;
+        const interval=gem.id===5?4:PRODUCTION;
+        gem.production+=Math.max(0,this.t-Math.max(start,gem.muted));
+        if(gem.production+EPS<interval)continue;
+        // A missed cycle never creates a backlog.
+        gem.production=Math.max(0,gem.production-interval)%interval;
+        if(gem.id===5){
+          const target=this.units.filter(u=>u.type==='unit'&&u.s!==gem.s&&u.hp>0&&!u.hidden&&within(gem,u,2))
+            .sort((a,b)=>distance(gem,a)-distance(gem,b))[0];
+          if(target){this.reveal(gem);this.emit('spell',target,'炎',gem);this.hurt(target,2)}
+          continue;
+        }
+        if(this.minions(gem.s).length>=MINION_LIMIT)continue;
+        for(const [dx,dy] of steps){
+          const x=gem.x+dx,y=gem.y+(gem.s?-dy:dy);
+          if(!this.free(x,y))continue;
+          const child=this.add(gem.s,'unit',MINION,x,y);
+          this.reveal(gem);this.emit('spawn',child,'',gem);
+          break;
+        }
+      }
+    }
+    manaBonus(s){return this.gems(s).filter(u=>u.muted<=this.t).reduce((n,g)=>n+GEM_BONUS+(g.spring ? .2 : 0),0)}
+    regenerate(s,start){
+      const p=this.players[s],gems=this.gems(s);
+      // Only accrue under the cap in force during each interval. Full mana
+      // before a cap increase does not bank recovery for the new slot.
+      let from=Math.max(start,p.freeze);
+      while(from<this.t){
+        const cap=this.cap(s,from);
+        const end=cap===CAP_MAX?this.t:Math.min(this.t,(cap-2)*CAP_STEP);
+        let active=end-from;
+        for(const u of gems)active+=(GEM_BONUS+(u.spring ? .2 : 0))*Math.max(0,end-Math.max(from,u.muted));
+        if(p.mana<cap)p.mana=Math.min(cap,Math.round((p.mana+active/2.5)*1.2e9)/1.2e9);
+        from=end;
+      }
+    }
+    visible(u,s){return u.s===s||u.known&&!u.hidden?u.id:null}
+    aura(u,id){
+      return this.units.find(g=>g.type==='gem'&&g.id===id&&g.s===u.s&&g.hp>0&&g.muted<=this.t&&within(g,u,2));
+    }
+    log(s,text){
+      this.history.unshift({s,text,time:Math.floor(this.t/RATE)});
+      if(this.history.length>5)this.history.pop();
+    }
+    emit(type,u,value='',from=null){
+      if(u.hidden||from?.hidden)return;
+      // Generic crystal effects carry no hidden card ID.
+      const snapshot=v=>({x:v.x,y:v.y,key:v.key,s:v.s,kind:v.type,id:v.type==='unit'?v.id:null});
+      this.events.push({type,...snapshot(u),value,from:from&&snapshot(from)});
+      if(this.events.length>80)this.events.shift();
+    }
+    place(s,i,gem,x,y){
+      const p=this.players[s],id=p.hand[i],c=cards[id];
+      if(this.result!==null)return '対戦は終了しました';
+      if(!c||id===MINION)return 'カードを選んでください';
+      if(c.spell)return '魔法は召喚・晶石化できません';
+      if(!inside(x,y)||!home(s,y))return '自陣の色付き範囲に配置できます';
+      if(!this.free(x,y))return '空いている位置を選択';
+      if(gem&&this.gems(s).length>=GEM_LIMIT)return '晶石は同時に4個までです';
+      if(gem&&p.ready>this.t)return '晶石化まであと'+secondsLeft(p.ready-this.t)+'秒';
+      if(!gem&&Math.floor(p.mana+1e-8)<c.cost)return this.cap(s)<c.cost?'マナ上限が'+c.cost+'になるまであと'+secondsLeft((c.cost-3)*CAP_STEP-this.t)+'秒':'マナが'+(c.cost-Math.floor(p.mana))+'不足しています';
+      if(!gem&&this.troops(s).length>=9)return '召喚は同時に9体まで';
+      this.formationOpen=false;
+      const u=this.add(s,gem?'gem':'unit',id,x,y);
+      u.card=id;
+      if(gem)p.ready=this.t+7.5;else p.mana=Math.max(0,p.mana-c.cost);
+      this.spend(p,i);
+      this.log(s,gem?'晶石を設置':c.name+'を召喚');
+      this.emit('spawn',u,gem?'回復速度＋15％':'召喚'); return '';
+    }
+    validTarget(s,id,u){
+      if(!u||u.hp<=0||(u.hidden&&u.s!==s))return false;
+      if(id===RESCUE)return u.type==='unit'&&u.card!=null&&u.s===s;
+      if(id===BLINK)return u.type==='unit'&&u.s===s;
+      if(id===9||id===GUST||id===BIND)return u.type==='unit'&&u.s!==s;
+      if(id===11||id===12||id===GROW||id===BLACK||id===RED)return u.type==='unit'&&u.s===s;
+      if(id===SPRING)return u.type==='gem'&&u.s===s&&!u.spring;
+      if(id===15||id===16)return u.type==='gem'&&u.s===s;
+      return id===17&&u.type==='gem'&&u.s!==s;
+    }
+    // Plan forced movement against a temporary board before spending any mana.
+    displacement(s,id,center,units){
+      const wind=id===13||id===GUST,dy=s?1:-1;
+      units.sort((a,b)=>wind?dy*(b.y-a.y):distance(a,center)-distance(b,center));
+      const occupied=this.units.filter(u=>u.hp>0).map(u=>({u,x:u.x,y:u.y}));
+      const moves=[];
+      for(const u of units){
+        const body=occupied.find(v=>v.u===u);
+        const end=wind?{x:u.x,y:clamp(u.y+dy*5,H-1)}:toward(u,center,2);
+        end.x=clamp(end.x,W-1);end.y=clamp(end.y,H-1);
+        let lo=0,hi=distance(u,end);
+        if(clear(u,end,occupied,body))lo=hi;
+        else for(let i=0;i<20;i++){
+          const mid=(lo+hi)/2;
+          if(clear(u,toward(u,end,mid),occupied,body))lo=mid;
+          else hi=mid;
+        }
+        if(lo<1e-5)continue;
+        Object.assign(body,toward(u,end,lo));
+        moves.push({u,x:body.x,y:body.y});
+      }
+      return moves;
+    }
+    graveChoices(s,id){
+      const grave=this.players[id===EXILE?1-s:s].grave;
+      return grave.filter(entry=>{
+        const c=cards[entry.id];
+        return id===RAISE?!c.spell&&c.cost<=2:id===REVIVE?!c.spell:true;
+      });
+    }
+    graveSpell(e,preview){
+      const {s,id,chosen}=e,p=this.players[s],owner=this.players[id===EXILE?1-s:s];
+      const eligible=this.graveChoices(s,id);
+      if(!Array.isArray(chosen)||!chosen.length||chosen.length>cards[id].limit||
+         new Set(chosen).size!==chosen.length)return '墓地の対象を選び直してください';
+      const live=chosen.filter(entry=>eligible.includes(entry));
+      if(!live.length||(preview&&live.length!==chosen.length))return '墓地の対象がありません';
+      if(!preview&&id===RECLAIM&&!p.hand.includes(null))return '手札満杯';
+      let moved=0;
+      for(const entry of live){
+        if(id===REVIVE||id===RAISE){
+          if(this.troops(s).length>=9)break;
+          const dest=steps.map(([x,y])=>({x:p.base.x+x,y:p.base.y+y})).find(a=>this.free(a.x,a.y));
+          if(!dest)break;
+          if(preview)return '';
+          const v=this.add(s,'unit',entry.id,dest.x,dest.y);
+          v.card=entry.id;this.emit('spawn',v,'復活');
+        }else if(preview)return '';
+        else if(id===EXILE)owner.exile.push(entry.id);
+        else if(id===RECYCLE)p.deck.push(entry.id);
+        else if(id===RECLAIM)p.hand[p.hand.indexOf(null)]=entry.id;
+        owner.grave.splice(owner.grave.indexOf(entry),1);moved++;
+      }
+      if(!moved)return '本陣の隣に空きがないか、召喚上限です';
+      if(id===RECYCLE)this.shuffle(p.deck);
+      this.emit('spell',p.base,cards[id].name+' ×'+moved);
+      return '';
+    }
+    cast(s,i,x,y,source=null,locked=null,chosen=[]){
+      const p=this.players[s],id=p.hand[i],c=cards[id];
+      if(this.result!==null)return '対戦は終了しました';
+      if(!c?.spell)return '魔法を選択してください';
+      if(p.mana<c.cost)return 'マナが'+(c.cost-Math.floor(p.mana))+'不足しています';
+      const parent=this.stack.at(-1);
+      if(c.response&&(!parent||parent.s===s))return '相手の詠唱中に使えます';
+      const e={id,s,x,y,source,chosen:chosen.slice(),parent:c.response?parent:null,at:this.t,due:this.t+c.seconds*RATE};
+      if(!c.response){
+        if(locked&&(!this.units.includes(locked)||!within(locked,{x,y},EPS)))return '対象がいなくなりました';
+        if(!c.limit&&!c.radius&&![13,18,15,BLINK,COLLAPSE,MILL].includes(id))e.target=locked||this.at(x,y);
+        const error=this.applySpell(e,true);
+        if(error)return error;
+      }
+      p.mana-=c.cost;
+      this.formationOpen=false;
+      this.spend(p,i);
+      this.log(s,c.name+'を詠唱');
+      this.stack.push(e);
+      return '';
+    }
+    payTax(s){
+      const e=this.stack.at(-1),p=this.players[s];
+      if(this.result!==null||e?.id!==TAX||s===e.s||e.paid||p.mana<2)return false;
+      p.mana-=2;e.paid=true;return true;
+    }
+    settle(){
+      // Timers run concurrently. An expired parent waits behind its responses.
+      while(this.stack.length&&this.result===null){
+        const e=this.stack.at(-1);
+        if(e.due>this.t+EPS)break;
+        this.stack.pop();
+        const p=this.players[e.s];
+        if(e.id!==SPRING)p.grave.push({id:e.id});
+        if(e.parent){
+          if(!e.paid&&this.stack.at(-1)===e.parent){
+            const lost=this.stack.pop(),opponent=this.players[lost.s];
+            opponent.grave.push({id:lost.id});
+            this.log(e.s,cards[lost.id].name+'を打ち消した');
+            this.emit('spell',opponent.base,cards[lost.id].name+' 無効');
+          }
+        }else if(this.applySpell(e,false)){
+          if(e.id===SPRING)p.grave.push({id:e.id});
+          this.log(e.s,cards[e.id].name+'は不発');
+          this.emit('spell',p.base,cards[e.id].name+' 不発');
+        }else this.log(e.s,cards[e.id].name+'を解決');
+      }
+    }
+    applySpell(e,preview){
+      const {s,id,source,target}=e,p=this.players[s],c=cards[id];
+      if(c.limit)return this.graveSpell(e,preview);
+      if(id===MILL){
+        const enemy=this.players[1-s];
+        if(!enemy.deck.length)return '相手の山札は空です';
+        if(preview)return '';
+        const discarded=enemy.deck.splice(0,4);
+        enemy.grave.push(...discarded.map(id=>({id})));
+        this.emit('spell',enemy.base,'山札 −'+discarded.length);
+        return '';
+      }
+      if(target&&(!this.units.includes(target)||target.hp<=0))return '対象がいなくなりました';
+      const x=target?.x??e.x,y=target?.y??e.y,cell={x,y};
+      const onField=c.radius?Number.isFinite(x)&&Number.isFinite(y)&&x>=-.5&&x<W-.5&&y>=-.5&&y<H-.5:inside(x,y);
+      if(id!==18&&!((id===13||id===COLLAPSE)&&x===undefined&&y===undefined)&&!onField)return '盤面を選択してください';
+      let moves=[],victims=[];
+      if(id===COLLAPSE){
+        victims=this.units.filter(u=>u.hp>0&&u.type==='unit');
+        if(!victims.length)return '破壊できるユニットがいません';
+      }else if(id===10||id===14||id===13){
+        victims=this.units.filter(u=>u.hp>0&&u.type==='unit'&&u.s!==s&&(id===13||within(u,cell,c.radius)));
+        if(id!==10)moves=this.displacement(s,id,cell,victims);
+      }else if(id===18){
+        if(p.freeze>this.t)return '前借り中です';
+        if(p.mana>=this.cap(s))return 'マナが満タンです';
+      }else if(id===15||id===BLINK){
+        if(!this.units.includes(source)||!this.validTarget(s,id,source))return id===BLINK?'味方を選択してください':'自分の晶石を選択してください';
+        if(!this.free(x,y)||distance(source,cell)<EPS)return '盤面の空き位置を選択';
+        moves=[{u:source,x,y}];
+      }else if(id!==POISON&&!this.validTarget(s,id,target))return c.kind+'を選択してください';
+      if(id===GUST)moves=this.displacement(s,id,cell,[target]);
+      if(id===12){
+        const b=p.base;
+        const dest=steps.map(([dx,dy])=>({x:b.x+dx,y:b.y+dy}))
+          .filter(a=>this.free(a.x,a.y))
+          .sort((a,b)=>distance(a,target)-distance(b,target))[0];
+        if(!dest)return '本陣の隣に空きがありません';
+        moves=[{u:target,...dest}];
+      }
+      if(preview)return '';
+      if(id===SPRING)target.spring=true;
+      if(id===RESCUE){
+        const slot=p.hand.indexOf(null);
+        if(slot<0)return '手札満杯';
+        p.hand[slot]=target.card;target.card=null;target.hp=0;
+      }
+      if(id===BIND){
+        target.bound=this.t+3;target.windup=null;target.since=this.t;target.next=target.bound;
+      }
+      this.emit('spell',id===18||id===13||id===COLLAPSE?p.base:cell,c.name);
+      if(id===COLLAPSE){
+        // Remove the whole wave before resolving any triggers, then split last.
+        for(const u of victims)u.hp=0;
+        victims.sort((a,b)=>(a.id===20)-(b.id===20));
+        for(const u of victims)this.onDestroyed(u);
+      }
+      if(id===BLACK||id===RED){
+        this.hurt(target,target.hp,true);
+        if(id===BLACK){
+          p.mana+=2;
+          this.emit('mana',p.base,'マナ＋2');
+        }else{
+          const drawn=this.drawCards(p,2);
+          this.emit('draw',p.base,'手札＋'+drawn);
+        }
+      }
+      if(id===GROW){
+        target.growth+=2;target.hp+=2;target.max+=2;
+        this.emit('grow',target,'＋2 / ＋2');
+      }
+      if(id===POISON)this.zones.push({x,y,next:this.t+POISON_INTERVAL,end:this.t+POISON_DURATION});
+      if(id===9)this.hurt(target,5);
+      if(id===10)for(const u of victims)this.hurt(u,3);
+      if(id===11){target.shield=this.t+6;target.blocks=2}
+      if(id===16){
+        this.hurt(target,target.hp);
+        const before=p.mana;
+        p.mana=Math.max(before,Math.min(this.cap(s),before+2));
+        this.emit('mana',p.base,'マナ＋'+(Math.floor(p.mana)-Math.floor(before)));
+      }
+      if(id===17)target.muted=this.t+10;
+      if(id===18){p.mana=Math.min(this.cap(s),p.mana+4);p.freeze=this.t+5}
+      for(const m of moves){
+        const u=m.u;
+        if(id===13||id===14||id===GUST)this.emit('shift',{...u,x:m.x,y:m.y},'',u);
+        u.x=m.x;u.y=m.y;u.crossing=!this.free(u.x,u.y,u);
+        if(id===12||id===15){
+          if(id===12){u.order=u.escort=u.windup=null;u.advance=u.id===MINION;u.guard=!u.advance;u.next=this.t+1.5}
+          const heal=Math.min(id===12?6:4,u.max-u.hp);
+          if(heal){u.hp+=heal;this.emit('heal',u,'＋'+heal)}
+        }
+      }
+      this.units=this.units.filter(u=>u.hp>0);
+      this.checkResult();
+      return '';
+    }
+    drawCards(p,count){
+      let drawn=0;
+      while(drawn<count){
+        const slot=p.hand.indexOf(null);
+        if(slot<0||slot>=HAND_LIMIT)break;
+        if(!p.deck.length){p.exhausted=true;break}
+        p.hand[slot]=p.deck.shift();
+        drawn++;
+      }
+      return drawn;
+    }
+    attackPower(u){return cards[u.id].atk+u.growth}
+    poisonTick(){
+      if(!this.zones.length)return;
+      // Resolve pulses in time order. A shield absorbs one pulse even under overlapping clouds.
+      for(;;){
+        const at=Math.min(...this.zones.map(z=>z.next));
+        if(at>this.t+EPS)break;
+        const due=this.zones.filter(z=>z.next<=at+EPS);
+        for(const u of this.units.slice()){
+          if(u.hp<=0||u.type!=='unit'||u.poisonUntil>at+EPS)continue;
+          if(!due.some(z=>within(u,z,cards[POISON].radius)))continue;
+          u.poisonUntil=at+POISON_INTERVAL;
+          this.hurt(u,1);
+        }
+        for(const z of due)z.next+=POISON_INTERVAL;
+        this.zones=this.zones.filter(z=>z.next<=z.end+EPS);
+      }
+    }
+    inRecovery(s,cell){
+      return this.units.some(v=>v.s===s&&v.hp>0&&v.muted<=this.t+1e-8&&v.type!=='unit'&&
+        within(v,cell,(v.type==='gem'?2:1)));
+    }
+    recover(){
+      // Check each recipient once, regardless of the number of nearby sources.
+      for(const u of this.units){
+        if(u.type==='base'||u.hp<=0||u.hp>=u.max)continue;
+        // A muted crystal cannot use a nearby source to bypass its own suppression.
+        if(u.type==='gem' ? u.muted>this.t+1e-8 : u.id!==4&&!this.inRecovery(u.s,u))continue;
+        u.hp++;
+        this.emit('heal',u,'＋1');
+      }
+    }
+    advanceArmy(s){
+      if(this.result!==null)return 0;
+      const army=this.troops(s);
+      for(const u of army){
+        u.advance=true;u.guard=false;u.order=u.escort=null;
+      }
+      return army.length;
+    }
+    toggleGuard(u){
+      if(!u||u.id===MINION||u.type!=='unit'||u.hp<=0||this.result!==null)return;
+      u.guard=!u.guard;u.advance=false;u.order=u.escort=null;
+    }
+    command(u,x,y){
+      if(!u||u.id===MINION||u.type!=='unit'||u.hp<=0||!inside(x,y)||this.result!==null)return '移動できません';
+      const target=this.at(x,y);
+      if(target?.s===1-u.s&&target.hidden)return '空き位置を指定してください';
+      if(target?.s===1-u.s&&flying(target)&&!flying(u)&&u.id!==2)return '飛行には飛行か到達が必要です';
+      u.guard=u.advance=false;u.escort=u.order=null;
+      if(target===u&&distance(u,{x,y})<EPS)return '';
+      if(target&&target!==u&&target.s===u.s){u.escort=target;return ''}
+      u.order=target&&target.s!==u.s?{target}:{x,y};return '';
+    }
+    // A defender pins one opponent during its strike. Walking back remains legal.
+    blocker(u){
+      return this.units.find(v=>v.s!==u.s&&v.hp>0&&(v.windup===u||v.id===2&&v.next>this.t&&!(v.bound>this.t))&&
+        cards[v.id].range===1&&within(v,u,1)&&(!flying(u)||v.id===2));
+    }
+    reveal(u){
+      if(u.type==='gem'&&!u.known){
+        u.known=true; this.emit('reveal',u,cards[u.id].name);
+      }
+    }
+    hurt(u,n,bypassShield=false){
+      if(u.hp<=0)return;
+      if(!bypassShield&&u.shield>this.t){
+        if(--u.blocks<=0)u.shield=0;
+        this.emit('block',u,'防御');return;
+      }
+      if(!bypassShield&&u.type==='unit'&&n>1){
+        const cover=this.aura(u,2);
+        if(cover){this.reveal(cover);n--}
+      }
+      u.hp=Math.max(0,u.hp-n); this.emit('hit',u,'−'+n);
+      if(!u.hp)this.onDestroyed(u);
+    }
+    onDestroyed(u){
+      if(u.type==='gem')this.log(u.s,'晶石が破壊された');
+      if(u.type==='unit'&&!u.hidden&&u.id!==MINION)this.log(u.s,cards[u.id].name+'が倒れた');
+      if(u.spring){this.players[u.s].grave.push({id:SPRING});u.spring=false}
+      if(u.card!=null){this.players[u.s].grave.push({id:u.card});u.card=null}
+      if(u.type==='unit')this.emit('defeat',u);
+      if(u.type==='gem'){
+        this.emit('break',u,'晶石破壊');
+      }
+      if(u.muted>this.t)return;
+      if(u.id===19){
+        this.reveal(u);
+        const p=this.players[u.s],before=p.mana;
+        p.mana=Math.max(before,Math.min(this.cap(u.s),before+2));
+        this.emit('gold',u,'マナ＋'+(Math.floor(p.mana)-Math.floor(before)));
+      }
+      if(u.id===20){
+        this.reveal(u);
+        let count=Math.min(2,9-this.troops(u.s).length);
+        for(const [dx,dy] of steps){
+          if(count<=0)break;
+          const x=u.x+dx,y=u.y+(u.s?-dy:dy);
+          if(!this.free(x,y))continue;
+          this.emit('spawn',this.add(u.s,'unit',21,x,y),'分裂');
+          count--;
+        }
+      }
+      if(u.id===0){
+        this.reveal(u);this.emit('blast',u,'自爆');
+        for(const v of this.units.slice())if(v.s!==u.s&&v.hp>0&&within(u,v,1))this.hurt(v,this.attackPower(u));
+      }
+    }
+    // Straight steering first. Only search for waypoints when a body blocks the
+    // segment. The search mesh never quantizes units, destinations or ranges.
+    // Friendly bodies only constrain resting positions, never a walking segment.
+    walls(u){
+      return this.units.filter(v=>v.type==='base'||v.s!==u.s&&(!flying(u)||v.type!=='unit'||flying(v)||v.id===2));
+    }
+    // Search outward from a contested destination, preferring the approach side.
+    nearby(u,goal,walls){
+      const start=Math.atan2(u.y-goal.y,u.x-goal.x);
+      let triedDetour=false;
+      for(let i=1;i<=40;i++){
+        const radius=i*GAP/8;
+        for(let j=0;j<24;j++){
+          const angle=start+Math.ceil(j/2)*(j%2?1:-1)*Math.PI/12;
+          const x=goal.x+radius*Math.cos(angle),y=goal.y+radius*Math.sin(angle);
+          if(!this.free(x,y,u))continue;
+          const p={x,y};
+          if(clear(u,p,walls,u))return [p];
+          if(!triedDetour){
+            triedDetour=true;
+            const route=this.path(u,p,0,walls);
+            if(route)return route;
+          }
+        }
+      }
+      return null;
+    }
+    path(u,goal,range,walls=this.walls(u)){
+      const finish=a=>toward(a,goal,Math.max(0,distance(a,goal)-range));
+      if(within(u,goal,range))return [];
+      const direct=finish(u);
+      if(clear(u,direct,walls,u))return [direct];
+      const scale=4,cols=(W-1)*scale+1,rows=(H-1)*scale+1;
+      const best=new Float64Array(cols*rows).fill(Infinity);
+      const open=[{x:u.x,y:u.y,cost:0,rank:0}];
+      while(open.length){
+        let idx=0;
+        for(let i=1;i<open.length;i++)if(open[i].rank<open[idx].rank)idx=i;
+        const a=open[idx];open[idx]=open.at(-1);open.pop();
+        if(a.parent&&a.cost>best[a.key])continue;
+        if(a.parent){
+          const end=within(a,goal,range)?{x:a.x,y:a.y}:finish(a);
+          if(clear(a,end,walls,u)){
+            const route=[end];
+            let p=a;
+            while(p.parent){
+              if(!clear(p.parent,route[0],walls,u))route.unshift({x:p.x,y:p.y});
+              p=p.parent;
+            }
+            return route;
+          }
+        }
+        const ix=Math.round(a.x*scale),iy=Math.round(a.y*scale);
+        for(const [dx,dy] of steps){
+          const x=ix+dx,y=iy+dy;
+          if(x<0||x>=cols||y<0||y>=rows)continue;
+          const key=y*cols+x,b={x:x/scale,y:y/scale};
+          const cost=a.cost+distance(a,b);
+          if(cost>=best[key]-EPS||!clear(a,b,walls,u))continue;
+          best[key]=cost;
+          open.push({...b,key,parent:a,cost,rank:cost+distance(b,goal)});
+        }
+      }
+      return null;
+    }
+    leafTargets(u,range){
+      return this.units.filter(v=>v!==u&&v.s===u.s&&v.type!=='base'&&v.hp>0&&v.hp<v.max&&within(u,v,range))
+        .sort((a,b)=>a.hp*b.max-b.hp*a.max||distance(u,a)-distance(u,b)||a.key-b.key);
+    }
+    support(u){
+      if(u.hp<=0||u.muted>this.t||u.bound>this.t)return;
+      if(u.id===3)for(const v of this.units){
+        if(v.hp>0&&v.s!==u.s&&v.type==='gem'&&!v.known&&within(u,v,2)){
+          this.reveal(v);this.reveal(u);
+        }
+      }
+      if(u.id===4&&this.t+1e-8>=u.heal){
+        const [a]=this.leafTargets(u,LEAF_RANGE);
+        if(!a)return;
+        const n=Math.min(2,a.max-a.hp);
+        a.hp+=n;
+        u.heal=this.t+LEAF_SECONDS;
+        this.reveal(u);
+        this.emit('heal',a,'＋'+n,u);
+      }
+    }
+    // Shared by the simulation and the tactical overlay. Never mutate orders here.
+    plan(u){
+      if(!u||u.hp<=0||u.type!=='unit')return {};
+      if(u.windup)return u.windup.hp>0?{attack:u.windup}:{};
+      const plan=this.intent(u);
+      const passing=u.crossing&&!this.free(u.x,u.y,u);
+      const foe=plan.attack||plan.target,range=cards[u.id].range;
+      // Approach a crowded target from the side, or wait outside the front line.
+      if(foe&&within(u,foe,range+1)&&(!plan.attack||passing)){
+        const angle=Math.atan2(u.y-foe.y,u.x-foe.x),walls=this.walls(u);
+        for(let i=0;i<36;i++){
+          const a=angle+Math.ceil(i/2)*(i%2?1:-1)*Math.PI/18;
+          const p={x:foe.x+range*Math.cos(a),y:foe.y+range*Math.sin(a)};
+          if(!this.free(p.x,p.y,u))continue;
+          if(passing&&distance(p,u)<EPS)continue;
+          const route=this.path(u,p,0,walls);
+          if(route)return {route,target:foe};
+        }
+        if(!passing)return {blocked:true};
+      }else if(!passing||plan.route?.length)return plan;
+      const walls=this.walls(u);
+      const route=this.nearby(u,u,walls);
+      return route?{route,spacing:true}:{blocked:true};
+    }
+    intent(u){
+      const c=cards[u.id],foes=this.units.filter(v=>v.s!==u.s&&v.hp>0&&!v.hidden&&
+        (!flying(v)||flying(u)||u.id===2));
+      const move=u.order&&!u.order.target?u.order:null;
+      if(u.id===4&&!move&&!u.escort&&!(u.order?.target?.hp>0)){
+        // Hold position while tending a patient, even between casts.
+        const allies=this.leafTargets(u,u.advance?Infinity:LEAF_RANGE);
+        const near=allies.find(v=>within(u,v,LEAF_RANGE));
+        if(near)return {patient:near};
+        if(u.heal===this.t+LEAF_SECONDS)return {};
+        for(const patient of allies){
+          const route=this.path(u,patient,LEAF_RANGE);
+          if(route)return {patient,route};
+        }
+      }
+      const score=v=>distance(u,v)+(v.type==='unit'?0:.35)+(this.visible(v,u.s)===0&&c.range===1?1:0);
+      foes.sort((a,b)=>score(a)-score(b)||a.key-b.key);
+      const close=foes.find(v=>within(u,v,c.range));
+      const block=this.blocker(u);
+      if(block&&(!move||distance(move,block)<=distance(u,block)))return {attack:block};
+      if(u.escort?.hp>0){
+        if(close)return {attack:close};
+        if(within(u,u.escort,1.2))return {escort:u.escort};
+        const route=this.path(u,u.escort,1.12);
+        return route?{route,escort:u.escort}:{blocked:true};
+      }
+      if(!move&&!u.order?.target&&!u.advance)return {attack:close};
+      if(!move&&close&&!within(u,u.order?.target||close,c.range))return {attack:close};
+      if(!move&&u.advance&&close)return {attack:close};
+      const goal=move||((u.order?.target?.hp>0)?u.order.target:foes[0]);
+      if(!goal)return {};
+      if(move&&distance(u,goal)<EPS)return {cancel:true};
+      if(move&&!this.free(goal.x,goal.y,u)){
+        const route=this.nearby(u,goal,this.walls(u));
+        if(route)return {route,alternate:true};
+        return {blocked:true};
+      }
+      if(!move&&within(u,goal,c.range))return {attack:goal};
+      const route=this.path(u,goal,move?0:c.range);
+      if(!route){
+        if(close)return {attack:close};
+        if(!move)for(const foe of foes){
+          if(foe===goal)continue;
+          const detour=this.path(u,foe,c.range);
+          if(detour)return {route:detour,target:foe};
+        }
+        return {blocked:true};
+      }
+      return {route,target:move?null:goal};
+    }
+    // All ready units use a single pre-damage board. Commit strikes before resolving
+    // any shield, death or explosion, including lethal counterattacks.
+    resolve(actors,dt=.025){
+      const ready=actors.filter(u=>u.hp>0&&u.type==='unit'&&u.next<=this.t+1e-8);
+      const intents=ready.map(u=>({u,...this.plan(u)}));
+      const strikes=[];
+      for(const {u,attack} of intents){
+        if(u.windup){
+          u.windup=null;
+          if(attack?.hp>0&&within(u,attack,cards[u.id].range)){
+            this.emit('strike',attack,'',u);
+            strikes.push({u,attack});
+          }
+          u.since=this.t;u.next=this.t+1.5;
+        }else if(attack){
+          u.hidden=false;u.windup=attack;u.since=this.t;u.next=this.t+(u.id===PRIEST ? .25 : .5);
+        }
+      }
+      for(const {u,attack} of strikes){
+        if(u.id===0)this.hurt(u,u.hp,true);
+        else{
+          const old=attack.hp,power=this.attackPower(u);
+          this.hurt(attack,power);
+          const dealt=old-attack.hp;
+          if(dealt&&u.id===SHADE&&attack.type==='unit')this.hurt(attack,attack.hp,true);
+          if(dealt&&u.id===PRIEST){
+            const base=this.players[u.s].base;
+            if(base.hp>0&&base.hp<base.max){
+              const amount=Math.min(base.max-base.hp,dealt);base.hp+=amount;
+              this.emit('heal',base,'＋'+amount);
+            }
+          }
+          if(dealt&&u.id===6&&!attack.hp&&power>old){
+            const end={x:attack.x*2-u.x,y:attack.y*2-u.y};
+            const behind=this.units.find(v=>v.s!==u.s&&v.hp>0&&within(v,end,.75));
+            if(behind)this.hurt(behind,power-old);
+          }
+        }
+      }
+      for(const {u,route,cancel,blocked,target,patient,alternate} of intents){
+        if(u.hp<=0)continue;
+        if(cancel||blocked){if(cancel)u.order=null;if(blocked){u.since=this.t;u.next=this.t+.15}continue}
+        if(this.t<u.sleep||!route||target?.hp===0||patient?.hp===0)continue;
+        let remaining=Math.min(dt,Math.max(0,this.t-u.next))*cards[u.id].speed/MOVE_SECONDS;
+        const wind=this.aura(u,1);
+        if(wind){this.reveal(wind);remaining*=1.25}
+        for(const point of route){
+          if(remaining<=EPS)break;
+          const next=toward(u,point,remaining);
+          const block=this.blocker(u);
+          if(block&&distance(next,block)<=distance(u,block)+EPS)break;
+          if(!clear(u,next,this.walls(u),u))break;
+          remaining-=distance(u,next);
+          Object.assign(u,next);
+          u.crossing=!this.free(u.x,u.y,u);
+        }
+        if(u.order&&!u.order.target&&distance(u,alternate?route.at(-1):u.order)<EPS&&this.free(u.x,u.y,u))u.order=null;
+      }
+      for(const u of actors)if(u.crossing&&this.free(u.x,u.y,u))u.crossing=false;
+    }
+    act(u){
+      this.support(u);
+      this.resolve([u]);
+    }
+    tryMagic(){
+      const p=this.players[1],allies=this.units.filter(u=>u.s&&u.type==='unit'),
+        foes=this.units.filter(u=>!u.s&&!u.hidden&&u.type==='unit'),
+        gems=this.units.filter(u=>u.s&&u.type==='gem');
+      const near=(a,b,r)=>b.some(u=>within(a,u,r));
+      for(let i=0;i<p.hand.length;i++){
+        const id=p.hand[i];
+        if(id==null||!cards[id].spell||p.mana<cards[id].cost)continue;
+        if(cards[id].limit){
+          if(id===RECYCLE&&p.deck.length>8)continue;
+          const list=this.graveChoices(1,id).sort((a,b)=>cards[b.id].cost-cards[a.id].cost);
+          if(id===RAISE&&list.length<2)continue;
+          if(list.length&&!this.cast(1,i,undefined,undefined,null,null,list.slice(0,cards[id].limit)))return true;
+          continue;
+        }
+        let aim,source;
+        switch(id){
+          case COLLAPSE:
+            if(foes.length>=allies.length+2&&foes.reduce((n,u)=>n+u.hp,0)>allies.reduce((n,u)=>n+u.hp,0)+4)aim=p.base;
+            break;
+          case BLACK: case RED:
+            if(id===BLACK?p.mana>=this.cap(1):!p.hand.includes(null))break;
+            aim=allies.find(u=>u.id===0&&near(u,foes,1))||
+              allies.find(u=>!u.growth&&[19,20,MINION,21].includes(u.id));
+            break;
+          case GROW: aim=allies.filter(u=>u.id!==0||near(u,foes,2)).sort((a,b)=>b.hp-a.hp)[0];break;
+          case POISON:
+            aim=foes.find(u=>!near(u,allies,2)&&!near(u,this.zones,2)&&foes.filter(v=>within(u,v,2)).length>=2);
+            break;
+          case GUST: aim=foes.find(u=>u.y<4);break;
+          case MILL: if(this.players[0].deck.length)aim=p.base;break;
+          case SPRING: aim=gems.find(v=>!v.spring&&v.hp>1);break;
+          case BIND: aim=foes.find(u=>u.y<5&&!(u.bound>this.t));break;
+          case RESCUE: aim=allies.find(u=>u.card!=null&&u.hp<u.max/3);break;
+          case BLINK:
+            source=allies.find(u=>u.y>6&&u.hp<u.max/2);
+            if(source)aim=[{x:2,y:0},{x:4,y:0}].find(v=>this.free(v.x,v.y));
+            break;
+          case 9: aim=foes.find(u=>u.hp<=5&&u.shield<=this.t);break;
+          case 10: aim=foes.find(u=>foes.filter(v=>within(u,v,1.5)).length>=2);break;
+          case 11: aim=allies.find(u=>u.shield<=this.t&&near(u,foes,2));break;
+          case 12: aim=allies.find(u=>u.hp<=u.max/2&&u.y>2);break;
+          case 13: aim=foes.find(u=>u.y<=2)||foes.filter(u=>u.y<5).at(2);break;
+          case 14: aim=gems.find(u=>u.id===0&&near(u,foes,2.5)&&!near(u,foes,1));break;
+          case 15:
+            source=gems.find(u=>u.id===0&&!near(u,foes,1));
+            if(source)for(let y=H-1;y>=0&&!aim;y--)for(let x=0;x<W;x++){
+              if(this.free(x,y)&&near({x,y},foes,1)){aim={x,y};break}
+            }
+            break;
+          case 16: source=gems.find(u=>u.id===0&&u.muted<=this.t&&near(u,foes,1));aim=source;break;
+          case 17: aim=this.units.find(u=>!u.s&&u.type==='gem'&&u.muted<=this.t&&near(u,allies,2));break;
+          case 18: if(p.mana<2)aim=p.base;break;
+        }
+        if(aim&&!this.cast(1,i,aim.x,aim.y,source,id===BLACK||id===RED?aim:null))return true;
+      }
+      return false;
+    }
+    cpu(){
+      const p=this.players[1];
+      const army=this.troops(1);
+      if(army.length>=2||this.t>=25){
+        for(const u of army)if(!u.guard&&!u.order&&!u.escort)u.advance=true;
+      }
+      const cast=this.tryMagic();
+      if(this.result!==null)return;
+      const cap=this.cap(1);
+      const available=p.hand.filter(id=>id!=null);
+      if(!available.length)return;
+      if(!cast&&p.deck.length&&this.t>=p.swapAt){
+        const unused=available.filter(id=>cards[id].spell&&!cards[id].response);
+        if(unused.length)this.exchange(1,p.hand.indexOf(unused[Math.floor(this.random()*unused.length)]));
+        else if(cards[p.deck[0]].spell)this.exchange(1,p.hand.indexOf(available.reduce((a,b)=>cards[a].cost>cards[b].cost?a:b)));
+      }
+      const monsters=p.hand.filter(id=>id!=null&&!cards[id].spell);
+      const count=this.gems(1).length;
+      const gem=count<GEM_LIMIT&&this.t>=p.ready&&
+        (count<2||monsters.every(id=>cards[id].cost>cap)||monsters.length>=3);
+      if(this.level===2){
+        // Use only revealed identities. Ranged units can safely prioritize a known trap.
+        for(const u of this.units.filter(v=>v.s===1&&v.type==='unit'&&!v.order&&!v.guard)){
+          const trap=this.units.find(v=>!v.s&&v.type==='gem'&&this.visible(v,1)===0&&within(u,v,3));
+          if(trap&&cards[u.id].range===2)this.command(u,trap.x,trap.y);
+        }
+      }
+      const options=monsters.map(id=>cards[id]).filter(c=>gem||c.cost<=p.mana);
+      if(!options.length)return;
+      const wantsScout=this.units.some(v=>v.s===0&&v.type==='gem'&&this.visible(v,1)===null)&&!this.units.some(v=>v.s&&v.id===3);
+      const rating=c=>gem?c.hp+(c.id===0?9:0):c.cost+(wantsScout&&c.id===3?4:0);
+      options.sort((a,b)=>rating(b)-rating(a));
+      const choice=options[this.random()<.72?0:Math.floor(this.random()*options.length)];
+      const start=Math.floor(this.random()*W);
+      for(const y of gem?[1,0,2]:[2,1,0])for(let n=0;n<W;n++){
+        const x=(n+start)%W;
+        if(this.free(x,y)){this.place(1,p.hand.indexOf(choice.id),gem,x,y);return}
+      }
+    }
+    advanceReal(dt){
+      this.tick(dt*RATE);
+    }
+    tick(dt){
+      if(this.paused||this.result!==null)return;
+      this.beforeStart=false;
+      const start=this.t;
+      this.t=Math.round((this.t+dt)*3e9)/3e9;
+      // Skipped draws expire even when both hands are full. Never shift a held card.
+      while(this.nextDraw<=this.t+1e-8){
+        for(const p of this.players)this.drawCards(p,1);
+        this.nextDraw+=DRAW_SECONDS;
+        if(this.players.some(p=>p.exhausted)){this.checkResult();return}
+      }
+      this.regenerate(0,start);
+      this.regenerate(1,start);
+      this.produce(start);
+      this.units=this.units.filter(u=>u.hp>0);
+      const top=this.stack.at(-1),cpu=this.players[1];
+      if(Number.isFinite(this.aiAt)&&top?.s===0&&this.t-top.at>=.4&&!top.seen){
+        top.seen=true;
+        if(top.id===TAX&&cpu.mana>=2)this.payTax(1);
+        else{
+          const slot=cpu.hand.findIndex(id=>cards[id]?.response&&cards[id].cost<=cpu.mana);
+          if(slot>=0&&cards[top.id].cost>=2)this.cast(1,slot);
+          else if(top.target?.s===1&&top.id===9&&cpu.hand.includes(11))this.cast(1,cpu.hand.indexOf(11),top.target.x,top.target.y,null,top.target);
+        }
+      }
+      this.settle();
+      if(this.result!==null)return;
+      if(this.t+1e-8>=this.aiAt){this.cpu();this.aiAt=this.t+[7,4.5,2.6][this.level]}
+      if(this.result!==null)return;
+      const actors=this.units.filter(u=>u.hp>0&&u.type!=='base').sort((a,b)=>a.key-b.key);
+      for(const u of actors)this.support(u);
+      this.resolve(actors,dt);
+      this.poisonTick();
+      for(const u of actors){
+        if(u.order?.target?.hp===0)u.order=null;
+        if(u.escort?.hp===0)u.escort=null;
+      }
+      if(this.t+1e-8>=this.nextPulse){
+        this.nextPulse+=RECOVERY_SECONDS;
+        this.recover();
+      }
+      this.units=this.units.filter(u=>u.hp>0);
+      this.checkResult();
+    }
+    checkResult(){
+      if(this.result!==null)return;
+      const [me,enemy]=this.players.map(p=>p.exhausted);
+      if(me||enemy){
+        this.result=me&&enemy?2:me?1:0;
+        this.reason=(me&&enemy?'両軍':me?'自軍':'敵軍')+'の山札切れ';
+        this.paused=true;
+        return;
+      }
+      const [a,b]=this.players.map(p=>p.base.hp);
+      this.reason=!a||!b?'本陣陥落':this.t>=MATCH_SECONDS?'時間切れ':'';
+      if(!a||!b||this.t>=MATCH_SECONDS){this.result=a===b?2:a>b?0:1;this.paused=true}
+    }
+  }
+  return {Game,cards,spells,W,H,home,pool,presets,validDeck,MATCH_SECONDS,secondsLeft,LEAF_RANGE,GAP,HAND_LIMIT,GEM_LIMIT,MINION,MINION_LIMIT,PRODUCTION,GROW,POISON,GUST,COLLAPSE,BLACK,RED,COUNTER,TAX,BLINK,RESCUE,BIND,SHADE,PRIEST,REVIVE,RECLAIM,EXILE,RECYCLE,RAISE,MILL,SPRING};
+})();
+if(typeof module!=='undefined')module.exports=Battle;

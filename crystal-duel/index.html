@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>晶石戦記 ｜ 浮島の決闘</title>
+<link rel="stylesheet" href="style.css?v=97">
+</head>
+<body>
+<main>
+<header><button id="menu" aria-label="メニュー">☰</button><button id="editDeck">デッキ</button><span class="brand">晶石戦記</span><time></time><button id="help" aria-label="遊び方">？</button></header>
+<div class="opponent"><strong class="red">♥ <span id="enemy"></span></strong><span id="rival"></span><button id="theirGrave" class="grave"></button></div>
+<section id="field"><div id="stack" hidden></div><canvas id="board" aria-label="戦場 上が敵陣、下が自陣"></canvas></section>
+<footer>
+<section id="focus"><div id="portrait"></div><div><small id="phase"></small><h2 id="unitName"></h2><p id="unitInfo"></p></div></section>
+<section id="record"><h3>戦闘履歴</h3><ol id="history"></ol></section>
+<div class="bar"><div class="manaStack"><div id="meter"></div><small id="income"></small></div><div class="capStack"><b id="count"></b><small id="growth"></small></div><button id="redraw">引き直し</button><button id="arrange">布陣</button><button id="run">▶ 開始</button></div>
+<div class="actions"><button id="summon">召喚</button><button id="gem">晶石化</button><button id="tax" hidden>◆2 支払</button><button id="march">進撃</button><button id="guard" hidden>防衛</button><button id="cancel" hidden>取消</button><button id="cast" hidden>発動</button><button id="swap" hidden>交換</button><div id="hint" aria-live="polite"></div></div>
+<div id="hand"></div>
+<div id="next"><strong class="blue">♥ <span id="mine"></span></strong><span id="library"></span><span id="drawTime"></span><button id="myGrave" class="grave"></button></div>
+</footer>
+</main>
+<aside id="preview" hidden></aside>
+<dialog id="gravePanel"><h2 id="graveTitle"></h2><div id="graveList"></div><div class="graveActions"><button id="leaveGrave">戦場に戻る</button><button id="useGrave" hidden>詠唱</button></div></dialog>
+<dialog id="builder" aria-label="デッキ構築">
+<div class="buildTop">
+<div class="line"><select id="slots" aria-label="保存枠"></select><button id="manage">管理</button><button id="exitDeck" aria-label="閉じる">×</button></div>
+<div id="summary"></div><div id="curve" aria-label="コスト別の枚数"></div>
+<div id="filters" class="line"><button>全種類</button><button>モンスター</button><button>魔法</button><button>採用中</button></div>
+</div>
+<div id="catalog"></div>
+<div class="buildBottom"><div id="deckHint" role="status"></div><button id="applyDeck">このデッキで対戦準備</button></div>
+</dialog>
+<dialog id="deckTools" aria-label="デッキ管理"></dialog>
+<dialog id="redrawPanel" aria-labelledby="redrawTitle">
+  <h2 id="redrawTitle">手札の引き直し</h2>
+  <p>戻すカードを選んでください。引き直しは1回です。</p>
+  <div id="drawTools">
+    <output id="drawCount" aria-live="polite"></output>
+    <button id="selectAll">全選択</button><button id="clearAll">全解除</button>
+  </div>
+  <div id="choices"></div>
+  <div id="drawActions"><button id="keepHand">戻る</button><button id="confirmDraw"></button></div>
+</dialog>
+<dialog id="panel"><div id="content"></div><button id="close">閉じる</button></dialog>
+<script src="engine.js?v=97"></script><script src="../crystal-battle/effects.js?v=96"></script><script src="decks.js?v=97"></script><script src="game.js?v=97"></script>
+<script>
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && document.querySelector('script[src^="decks.js"]')) {
+  navigator.serviceWorker.register('../service-worker.js', {updateViaCache:'none'})
+    .catch(() => console.warn('オフライン用の更新ができませんでした'));
+}
+</script>
+</body></html>
