@@ -222,6 +222,44 @@ test('every playable card appears in a valid preset and every spell has a resolv
   else assert.ok(p.grave.some(entry=>entry.id===c.id),c.name);
  }
 });
+test('moving a guard post preserves defense, attack and escort replace it',()=>{
+ const g=new Game(),u=g.add(0,'unit',1,1,7),ally=g.add(0,'unit',2,4,7);
+ g.toggleGuard(u);
+ assert.equal(g.command(u,1,5),'');play(g,4);
+ assert.equal(u.y,5);assert.equal(u.guard,true);assert.equal(u.order,null);
+ const foe=g.add(1,'unit',2,1,4);play(g,.05);assert.equal(u.windup,foe);
+ assert.equal(g.command(u,4,7),'');assert.equal(u.guard,false);assert.equal(u.escort,ally);
+ g.toggleGuard(u);assert.equal(g.command(u,1,4),'');assert.equal(u.guard,false);assert.equal(u.order.target,foe);
+ g.command(u,1,8);g.toggleGuard(u);assert.deepEqual(u.order,{x:1,y:8});
+});
+test('an empty CPU board keeps a summon, even with only one affordable unit',()=>{
+ for(let seed=1;seed<=24;seed++){
+  const g=new Game(false,1,seed),p=g.players[1];p.swapAt=100;
+  p.hand=[1,6,COUNTER,null,null,null,null];g.cpu();
+  assert.equal(g.gems(1)[0].id,6);assert.ok(p.hand.includes(1));
+  p.hand[1]=MILL;g.t=8;g.cpu();
+  assert.equal(g.troops(1)[0].id,1);assert.equal(g.gems(1).length,1);
+  assert.equal(p.mana,1);assert.ok(p.hand.includes(MILL));
+ }
+ const g=new Game(),p=g.players[1];p.hand=[4,null,null,null,null,null,null];
+ g.cpu();assert.equal(g.troops(1)[0].id,4);assert.equal(g.gems(1).length,0);
+});
+test('CPU exchange decisions do not depend on the hidden draw',()=>{
+ for(const first of [1,9]){
+  const g=new Game(),p=g.players[1];p.hand=[1,4,null,null,null,null,null];p.deck=[first,3];
+  g.cpu();assert.equal(p.swapAt,0);assert.deepEqual(p.deck,[first,3]);
+  p.hand=[6,2,null,null,null,null,null];g.cpu();
+  assert.equal(p.swapAt,15);assert.deepEqual(p.deck,[3,6]);
+ }
+});
+test('losing a spell target explains the failure and consumes the spell once',()=>{
+ const g=new Game(),u=g.add(1,'unit',1,1,4);
+ const i=take(g,9);assert.equal(g.cast(0,i,1,4),'');g.hurt(u,3);play(g,5);
+ const failure=g.events.filter(e=>e.reason);
+ assert.equal(failure.length,1);assert.match(failure[0].reason,/対象がいなくなりました/);
+ assert.ok(g.history.some(e=>e.text.includes(failure[0].reason)));
+ assert.equal(g.players[0].grave.filter(e=>e.id===9).length,1);verify(g);
+});
 test('all scripts and style sheets are in the offline cache',()=>{
  const fs=require('node:fs'),path=require('node:path');
  const worker=fs.readFileSync(path.join(__dirname,'../service-worker.js'),'utf8');

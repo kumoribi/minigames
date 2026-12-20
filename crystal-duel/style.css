@@ -203,9 +203,36 @@ footer{padding:4px 5px 0;background:linear-gradient(160deg,#18344d,#0d192b 60%,#
  .actions{margin:0}.card canvas{height:37px}
 }
 
-#stack{position:absolute;z-index:2;right:4px;top:5px;padding:4px 7px;border:1px solid #ccb389aa;border-radius:8px;background:#08142bef;pointer-events:none;font-size:12px;line-height:1.65;font-variant-numeric:tabular-nums}
-#stack div:first-child{border-bottom:1px solid #ffffff48;color:#ffdf91}
-#tax{color:#ffdb98}
+/* The casting queue shares the title slot and never overlaps the battlefield. */
+header:has(#stack:not([hidden])){gap:4px}
+header:has(#stack:not([hidden])) .brand{display:none}
+header>*{flex-shrink:0}
+#stack{display:flex;justify-content:center;gap:10px;flex:1;min-width:0;overflow:hidden;line-height:1.34;font-size:13px;font-variant-numeric:tabular-nums}
+#stack div{min-width:0;text-align:center;padding:1px 8px;border-radius:5px;background:#081627;white-space:nowrap}
+#stack span,#stack small{display:block;overflow:hidden;text-overflow:ellipsis}
+#stack small{font-size:11px;color:#e6e7f0}
+#stack div:first-child{background:#123255;box-shadow:inset 0 -2px #75d8f9}
+#stack div:first-child.red{background:#492535;box-shadow:inset 0 -2px #ff927c}
+#stack div:not(:first-child){opacity:.85}
+#stack em{display:none;font-style:normal}
+#tax{color:#281605;background:linear-gradient(#ffde91,#ff994b);padding:0 5px}
+.card.response{border:1px solid #9affe2;box-shadow:0 0 0 1px #42fbd1,0 0 10px #14ffce89}
+.card.response small{color:#071e27;background:#8bfddd;letter-spacing:0}
+#hint.problem{color:#ffcb97}
+#hint.ready{color:#85ffe3}
+@media(max-width:830px),(orientation:portrait){
+ #stack{font-size:12px;gap:1px}
+ #stack div{padding:2px 4px;flex:1;max-width:330px}
+ #stack div:not(:first-child){display:none}
+ #stack em{display:inline}
+ header:has(#stack:not([hidden])){padding:0 2px;gap:2px}
+}
+@media(max-width:360px){
+ header:has(#stack:not([hidden])) time{font-size:14px}
+ header:has(#stack:not([hidden])) #editDeck{padding:0 3px;font-size:11px}
+ #stack div{padding-inline:1px}
+ #stack{font-size:11px}
+}
 #march{background:#543125;color:#ffe9aa}
 @media(max-height:710px) and (orientation:portrait){
  main{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:44px 1fr auto}

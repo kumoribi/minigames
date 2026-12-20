@@ -285,11 +285,11 @@ const Battle = (() => {
       this.history.unshift({s,text,time:Math.floor(this.t/RATE)});
       if(this.history.length>5)this.history.pop();
     }
-    emit(type,u,value='',from=null){
+    emit(type,u,value='',from=null,reason=''){
       if(u.hidden||from?.hidden)return;
       // Generic crystal effects carry no hidden card ID.
       const snapshot=v=>({x:v.x,y:v.y,key:v.key,s:v.s,kind:v.type,id:v.type==='unit'?v.id:null});
-      this.events.push({type,...snapshot(u),value,from:from&&snapshot(from)});
+      this.events.push({type,...snapshot(u),value,from:from&&snapshot(from),reason});
       if(this.events.length>80)this.events.shift();
     }
     place(s,i,gem,x,y){
@@ -420,11 +420,13 @@ const Battle = (() => {
             this.log(e.s,cards[lost.id].name+'を打ち消した');
             this.emit('spell',opponent.base,cards[lost.id].name+' 無効');
           }
-        }else if(this.applySpell(e,false)){
+        }else{
+          const reason=this.applySpell(e,false);
+          if(!reason){this.log(e.s,cards[e.id].name+'を解決');continue}
           if(e.id===SPRING)p.grave.push({id:e.id});
-          this.log(e.s,cards[e.id].name+'は不発');
-          this.emit('spell',p.base,cards[e.id].name+' 不発');
-        }else this.log(e.s,cards[e.id].name+'を解決');
+          this.log(e.s,cards[e.id].name+'は不発 · '+reason);
+          this.emit('spell',p.base,cards[e.id].name+' 不発',null,reason);
+        }
       }
     }
     applySpell(e,preview){
@@ -577,14 +579,17 @@ const Battle = (() => {
     }
     toggleGuard(u){
       if(!u||u.id===MINION||u.type!=='unit'||u.hp<=0||this.result!==null)return;
-      u.guard=!u.guard;u.advance=false;u.order=u.escort=null;
+      u.guard=!u.guard;u.advance=false;u.escort=null;
+      if(u.order?.target)u.order=null;
     }
     command(u,x,y){
       if(!u||u.id===MINION||u.type!=='unit'||u.hp<=0||!inside(x,y)||this.result!==null)return '移動できません';
       const target=this.at(x,y);
       if(target?.s===1-u.s&&target.hidden)return '空き位置を指定してください';
       if(target?.s===1-u.s&&flying(target)&&!flying(u)&&u.id!==2)return '飛行には飛行か到達が必要です';
-      u.guard=u.advance=false;u.escort=u.order=null;
+      // A move changes the guard post. Attacking or escorting replaces that duty.
+      if(target&&target!==u)u.guard=false;
+      u.advance=false;u.escort=u.order=null;
       if(target===u&&distance(u,{x,y})<EPS)return '';
       if(target&&target!==u&&target.s===u.s){u.escort=target;return ''}
       u.order=target&&target.s!==u.s?{target}:{x,y};return '';
@@ -932,7 +937,12 @@ const Battle = (() => {
       if(army.length>=2||this.t>=25){
         for(const u of army)if(!u.guard&&!u.order&&!u.escort)u.advance=true;
       }
-      const cast=this.tryMagic();
+      // During the opening, follow the first crystal with a unit before spending
+      // its mana on an offensive spell or investing in another crystal.
+      const count=this.gems(1).length;
+      const deployFirst=!army.length&&count>0&&this.t<=CAP_STEP&&
+        p.hand.some(id=>id!=null&&!cards[id].spell&&cards[id].cost<=p.mana);
+      const cast=!deployFirst&&this.tryMagic();
       if(this.result!==null)return;
       const cap=this.cap(1);
       const available=p.hand.filter(id=>id!=null);
@@ -940,11 +950,20 @@ const Battle = (() => {
       if(!cast&&p.deck.length&&this.t>=p.swapAt){
         const unused=available.filter(id=>cards[id].spell&&!cards[id].response);
         if(unused.length)this.exchange(1,p.hand.indexOf(unused[Math.floor(this.random()*unused.length)]));
-        else if(cards[p.deck[0]].spell)this.exchange(1,p.hand.indexOf(available.reduce((a,b)=>cards[a].cost>cards[b].cost?a:b)));
+        else if(!army.length){
+          // Choose only from our hand. The next draw is private until the exchange.
+          const spare=available.find(id=>cards[id].response)??available.find(id=>cards[id].cost>cap);
+          if(spare!=null)this.exchange(1,p.hand.indexOf(spare));
+        }
       }
       const monsters=p.hand.filter(id=>id!=null&&!cards[id].spell);
-      const count=this.gems(1).length;
-      const gem=count<GEM_LIMIT&&this.t>=p.ready&&
+      // With no troops, keep the cheapest monster available to summon.
+      const spare=monsters.slice();
+      if(!army.length&&spare.length){
+        const keep=spare.reduce((a,b)=>cards[a].cost<=cards[b].cost?a:b);
+        spare.splice(spare.indexOf(keep),1);
+      }
+      const gem=!deployFirst&&spare.length>0&&count<GEM_LIMIT&&this.t>=p.ready&&
         (count<2||monsters.every(id=>cards[id].cost>cap)||monsters.length>=3);
       if(this.level===2){
         // Use only revealed identities. Ranged units can safely prioritize a known trap.
@@ -953,7 +972,7 @@ const Battle = (() => {
           if(trap&&cards[u.id].range===2)this.command(u,trap.x,trap.y);
         }
       }
-      const options=monsters.map(id=>cards[id]).filter(c=>gem||c.cost<=p.mana);
+      const options=(gem?spare:monsters).map(id=>cards[id]).filter(c=>gem||c.cost<=p.mana);
       if(!options.length)return;
       const wantsScout=this.units.some(v=>v.s===0&&v.type==='gem'&&this.visible(v,1)===null)&&!this.units.some(v=>v.s&&v.id===3);
       const rating=c=>gem?c.hp+(c.id===0?9:0):c.cost+(wantsScout&&c.id===3?4:0);

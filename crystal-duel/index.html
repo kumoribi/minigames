@@ -3,18 +3,18 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>晶石戦記 ｜ 浮島の決闘</title>
-<link rel="stylesheet" href="style.css?v=97">
+<link rel="stylesheet" href="style.css?v=98">
 </head>
 <body>
 <main>
-<header><button id="menu" aria-label="メニュー">☰</button><button id="editDeck">デッキ</button><span class="brand">晶石戦記</span><time></time><button id="help" aria-label="遊び方">？</button></header>
+<header><button id="menu" aria-label="メニュー">☰</button><button id="editDeck">デッキ</button><span class="brand">晶石戦記</span><div id="stack" aria-label="詠唱中の魔法" hidden></div><time></time><button id="help" aria-label="遊び方">？</button></header>
 <div class="opponent"><strong class="red">♥ <span id="enemy"></span></strong><span id="rival"></span><button id="theirGrave" class="grave"></button></div>
-<section id="field"><div id="stack" hidden></div><canvas id="board" aria-label="戦場 上が敵陣、下が自陣"></canvas></section>
+<section id="field"><canvas id="board" aria-label="戦場 上が敵陣、下が自陣"></canvas></section>
 <footer>
 <section id="focus"><div id="portrait"></div><div><small id="phase"></small><h2 id="unitName"></h2><p id="unitInfo"></p></div></section>
 <section id="record"><h3>戦闘履歴</h3><ol id="history"></ol></section>
-<div class="bar"><div class="manaStack"><div id="meter"></div><small id="income"></small></div><div class="capStack"><b id="count"></b><small id="growth"></small></div><button id="redraw">引き直し</button><button id="arrange">布陣</button><button id="run">▶ 開始</button></div>
-<div class="actions"><button id="summon">召喚</button><button id="gem">晶石化</button><button id="tax" hidden>◆2 支払</button><button id="march">進撃</button><button id="guard" hidden>防衛</button><button id="cancel" hidden>取消</button><button id="cast" hidden>発動</button><button id="swap" hidden>交換</button><div id="hint" aria-live="polite"></div></div>
+<div class="bar"><div class="manaStack"><div id="meter"></div><small id="income"></small></div><div class="capStack"><b id="count"></b><small id="growth"></small></div><button id="redraw">引き直し</button><button id="arrange">布陣</button><button id="tax" hidden>◆2 支払</button><button id="run">▶ 開始</button></div>
+<div class="actions"><button id="summon">召喚</button><button id="gem">晶石化</button><button id="march">進撃</button><button id="guard" hidden>防衛</button><button id="cancel" hidden>取消</button><button id="cast" hidden>発動</button><button id="swap" hidden>交換</button><div id="hint" aria-live="polite"></div></div>
 <div id="hand"></div>
 <div id="next"><strong class="blue">♥ <span id="mine"></span></strong><span id="library"></span><span id="drawTime"></span><button id="myGrave" class="grave"></button></div>
 </footer>
@@ -42,7 +42,7 @@
   <div id="drawActions"><button id="keepHand">戻る</button><button id="confirmDraw"></button></div>
 </dialog>
 <dialog id="panel"><div id="content"></div><button id="close">閉じる</button></dialog>
-<script src="engine.js?v=97"></script><script src="../crystal-battle/effects.js?v=96"></script><script src="decks.js?v=97"></script><script src="game.js?v=97"></script>
+<script src="engine.js?v=98"></script><script src="../crystal-battle/effects.js?v=96"></script><script src="decks.js?v=98"></script><script src="game.js?v=98"></script>
 <script>
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && document.querySelector('script[src^="decks.js"]')) {
   navigator.serviceWorker.register('../service-worker.js', {updateViaCache:'none'})
