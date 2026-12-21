@@ -3,6 +3,13 @@ const {Game,cards,W,H,home,MATCH_SECONDS,secondsLeft,MINION,PRODUCTION,GROW,POIS
 const $=s=>document.querySelector(s),board=$('#board'),ctx=board.getContext('2d');
 const art=new Image();
 const magicArt=new Image();
+const creatures=new Image(),incantations=new Image();
+function artReady(id){
+  const frame=DuelArt.frames.get(id);
+  const loaded=sheet=>sheet.complete&&sheet.naturalWidth>0;
+  if(frame)return loaded(frame.kind==='unit'?creatures:incantations);
+  return loaded(art)&&loaded(magicArt);
+}
 let aim=null,source=null;
 let forming=false,held=null;
 function currentSpell(){
@@ -18,6 +25,7 @@ let dirty=true,w,h,cw,ch,size,last=0,acc=0,now=0,handKey='',stamp='',resume=fals
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const X=x=>(x+.5)*cw,Y=y=>(y+.5)*ch;
 function spellArt(c,id,side){
+  if(DuelArt.paint(c,incantations,id,side/2,side/2,side))return;
   if(id<=18){
     const w=magicArt.naturalWidth/5,h=magicArt.naturalHeight/2,n=id-9;
     if(w)c.drawImage(magicArt,n%5*w,Math.floor(n/5)*h,w,h,0,0,side,side);
@@ -96,42 +104,20 @@ function spellArt(c,id,side){
   }
   c.restore();
 }
-const crests=new Map();
-const hues=[104,350,174,238,207,112,41,175,205,91,186,212,54,49,18,199,3,42,274,228,264,325,242,288,264,239,51,36,313,234,126,17,8,202,189,112,88,44,356];
-function crest(id){
-  if(crests.has(id))return crests.get(id);
-  const card=cards[id],cv=document.createElement('canvas');
-  cv.width=cv.height=180;
-  const c=cv.getContext('2d'),hue=hues[id-43];
-  c.save();
-  c.filter='hue-rotate('+(hue-[16,205,92,30,84,19,14][card.form])+'deg) saturate(1.35)';
-  sprite(c,card.form,90,94,173,159);
-  c.restore();
-  if(id===43){
-    c.save();c.translate(53,49);
-    for(const angle of [-.52,.25]){
-      c.rotate(angle);c.fillStyle='#fcf3cd';c.beginPath();c.ellipse(0,-12,10,30,0,0,Math.PI*2);
-      c.fill();c.lineWidth=3;c.strokeStyle='#684832';c.stroke();
-      c.fillStyle='#f39186';c.beginPath();c.ellipse(0,-11,5,22,0,0,Math.PI*2);c.fill();c.rotate(-angle);c.translate(18,0);
-    }
-    c.restore();
-  }
-  c.translate(140,131);c.rotate(Math.PI/4);
-  c.fillStyle='hsl('+hue+' 67% 23%)';c.strokeStyle='#322533';c.lineWidth=9;
-  c.beginPath();c.roundRect(-23,-23,46,46,7);c.stroke();c.fill();
-  c.lineWidth=4;c.strokeStyle='#ffe7aa';c.stroke();
-  c.rotate(-Math.PI/4);c.textAlign='center';c.textBaseline='middle';c.fillStyle='#fff7d5';
-  c.font='bold 31px system-ui';c.fillText(card.name[0],0,-1);
-  crests.set(id,cv);return cv;
-}
+// Tint the card mount independently of the creature, which keeps its original colours.
+const hues=[111,217,178,247,185,353,30,169,216,90,192,213,35,33,15,211,8,36,272,212,261,299,248,165,220,279,44,33,330,230,138,6,18,199,222,101,85,229,7];
 for(const c of CrystalExpansion.units)palette[c.id]='hsl('+hues[c.id-43]+' 60% 44%)';
 function sprite(c,i,x,y,width,height,flip=false,red=false){
-  if(!art.naturalWidth)return;
-  if(cards[i]?.form!=null){
+  if(DuelArt.frames.get(i)?.kind==='unit'){
     const len=Math.min(width,height);
-    c.save();c.translate(x,y);if(flip)c.scale(-1,1);
-    c.drawImage(crest(i),-len/2,-len/2,len,len);c.restore();return;
+    if(DuelArt.paint(c,creatures,i,x,y,len,flip))return;
+    // A readable placeholder on a slow or failed image request.
+    c.save();c.translate(x,y);c.fillStyle='#13233e';c.strokeStyle='#edce84';
+    c.beginPath();c.arc(0,0,len*.41,0,Math.PI*2);c.fill();c.stroke();
+    c.fillStyle='#fff4c9';c.font='bold '+len*.47+'px system-ui';
+    c.textAlign='center';c.textBaseline='middle';c.fillText(cards[i].name[0],0,0);c.restore();return;
   }
+  if(!art.complete||!art.naturalWidth)return;
   if(i===MINION){
     c.save();c.translate(x,y);c.scale(width/40,height/40);
     c.fillStyle=flip?'#fa6657':'#21baff';c.strokeStyle='#18264b';c.lineWidth=2;
@@ -331,6 +317,7 @@ function sync(){
       }
       b.setAttribute('aria-label',c.name+' コスト'+c.cost+' 攻撃'+c.atk+' 耐久'+c.hp+' 速度'+c.speed);
       b.innerHTML='<canvas width="200" height="200"></canvas><b>'+c.cost+'</b><span>'+c.name+'</span><small><em>⚔'+c.atk+'</em><em>♥'+c.hp+'</em><em>»'+c.speed+'</em></small>';
+      if(DuelArt.frames.has(id))b.classList.add('illustrated');
       sprite(b.firstChild.getContext('2d'),id,104,107,192,181);
       return b;
     }));
@@ -429,7 +416,8 @@ function draw(){
   const visible=game.units.filter(u=>!u.s||!u.hidden);
   function circle(p,r,fill,stroke){
     ctx.beginPath();ctx.ellipse(X(p.x),Y(p.y),r*cw,r*ch,0,0,Math.PI*2);
-    ctx.fillStyle=fill;ctx.fill();ctx.strokeStyle=stroke;ctx.lineWidth=1.6;ctx.stroke();
+    if(fill){ctx.fillStyle=fill;ctx.fill()}
+    ctx.strokeStyle=stroke;ctx.lineWidth=1.6;ctx.stroke();
   }
   const targets=new Map();
   for(const e of game.stack){
@@ -515,23 +503,36 @@ function draw(){
     ctx.fillStyle='#30261463';ctx.fill();
     if(selected===u){ctx.strokeStyle='#16fdff';ctx.lineWidth=4;ctx.stroke()}
     const pose=CombatView.pose(u,plan);
+    const illustrated=u.type==='unit'&&DuelArt.frames.has(id);
+    const track=illustrated?DuelArt.motion(u,game.t,game.paused,reduced.matches,Battle.flying(u)):null;
+    if(track?.moving)DuelArt.trail(ctx,track,x,y+size*(track.air?0:.05),size);
     const scale=1+Math.min(.16,u.growth*.05);
     const passing=u.crossing&&!game.free(u.x,u.y,u);
     if(passing)ctx.globalAlpha=.68;
-    sprite(ctx,base?8:gem?7:id,pose.x,pose.y+size*.08,base?cw*1.27:cw*.98*scale,ch*.84*scale,!!u.s&&!gem&&!base,!!u.s&&(gem||base));
+    const flip=track?track.flip:!!u.s&&!gem&&!base;
+    sprite(ctx,base?8:gem?7:id,pose.x,pose.y+size*(.08-(track?.lift||0)),
+      base?cw*1.27:cw*.98*scale,ch*.84*scale,flip,!!u.s&&(gem||base));
     if(passing)ctx.globalAlpha=1;
-    CombatView.anticipation(u,plan);
+    if(!illustrated)CombatView.anticipation(u,plan);
+    else if(!reduced.matches&&u.windup&&u.next>game.t&&u.next-game.t<=.2)
+      circle(u,.28+(u.next-game.t),null,palette[id]);
     if(gem){
       ctx.beginPath();ctx.arc(x,y+size*.12,size*.216,0,Math.PI*2);
       ctx.fillStyle=u.s?'#730c2777':'#06295b55';ctx.fill();
       if(id===null)label('?',x,y+size*.09,'white',size*.43);
       else{
         sprite(ctx,id,x,y+size*.13,size*.56,size*.52);
-        if(u.s)label('◉',x+size*.3,y,'#fff295',14);
+        if(u.s)label('◉',x+size*.31,y+size*.19,'#fff295',Math.max(9,Math.min(14,size*.27)));
       }
     }
   }
-  for(const e of fx)CombatView.effect(e);
+  for(const e of fx){
+    if(e.type==='strike'&&DuelArt.frames.has(e.from?.id)){
+      const id=e.from.id;
+      if(!reduced.matches)DuelArt.strike(ctx,X(e.from.x),Y(e.from.y),X(e.x),Y(e.y),
+        size,now-e.born,cards[id].range>1,palette[id]);
+    }else CombatView.effect(e);
+  }
   // Bars and state icons are painted over particles, including on adjacent cells.
   for(const u of visible){
     const {x,y}=u.screen,base=u.type==='base';
@@ -738,7 +739,7 @@ document.addEventListener('pointerdown',e=>{
       const id=game.players[0].hand[press.i],c=cards[id];
       if(!c)return;
       const view=$('#preview');
-      view.innerHTML='<canvas data-art="'+id+'" width="120" height="120"></canvas><b>'+c.name+'　◆'+c.cost+'</b><p>'+
+      view.innerHTML='<canvas data-art="'+id+'" width="200" height="200"></canvas><b>'+c.name+'　◆'+c.cost+'</b><p>'+
         (c.spell?c.kind:'攻撃 '+c.atk+'　耐久 '+c.hp+'　速度 '+c.speed+'　射程 '+c.range)+'</p>'+c.info;
       Decks.repaint();view.hidden=false;
     },420);
@@ -865,7 +866,7 @@ function panel(help=false){
   resume=!game.paused;game.paused=true;drag=null;
   $('#content').innerHTML=help?
     '<h2>晶石戦記</h2><p>左上のメニューで難易度と初期配置を選べます。8分以内に赤い本陣を破壊。時間切れは本陣の残り耐久で判定します。同点は引き分けです。</p>'+
-    '<b>デッキと引き直し</b><p>本陣のみ、マナ3で準備開始。「デッキ」で全117種からカード名・効果とコストで絞り込み、27枠を編集できます。40枚ちょうど、同名4枚までで対戦準備。金枠と紫枠の比率は自由です。CPUは構築済み27種からランダムに選びます。「引き直し」は最初の使用・交換・開戦より前に1回。「全選択」「全解除」や個別タップで選び、枚数を確認して確定します。選んだ分を補充した後、戻したカードを山札に混ぜます。通常の交換も別に使えます。</p><b>開戦前の布陣</b><p>前線から始めるときはデッキ外の初期戦力があります。「布陣」で青の味方を選び、光る範囲の空き位置に移せます。モンスターは下側40％、晶石は下側30％。「完了」で通常操作へ。開始するかカードを使用すると布陣は終了します。</p>'+
+    '<b>デッキと引き直し</b><p>本陣のみ、マナ3で準備開始。手札を長押しすると絵と能力を拡大できます。「デッキ」で全117種からカード名・効果とコストで絞り込み、27枠を編集できます。40枚ちょうど、同名4枚までで対戦準備。金枠と紫枠の比率は自由です。CPUは構築済み27種からランダムに選びます。「引き直し」は最初の使用・交換・開戦より前に1回。「全選択」「全解除」や個別タップで選び、枚数を確認して確定します。選んだ分を補充した後、戻したカードを山札に混ぜます。通常の交換も別に使えます。</p><b>開戦前の布陣</b><p>前線から始めるときはデッキ外の初期戦力があります。「布陣」で青の味方を選び、光る範囲の空き位置に移せます。モンスターは下側40％、晶石は下側30％。「完了」で通常操作へ。開始するかカードを使用すると布陣は終了します。</p>'+
     '<b>① 召喚か晶石化を選ぶ</b><p>手札を自陣の下側30％にドラッグ、またはカードと空き位置を順にタップ。同じカードを再タップで解除。手札を長押しすると詳細が出ます。ドラッグ中に盤外で離すと召喚・晶石化・詠唱を取り消せます。</p>'+
     '<b>② マナ上限と晶石</b><p>マナ上限は3から30秒ごとに1増え、3分30秒で最大10。↑は次の上昇までの秒数です。基本は5秒で1回復。晶石1個につき回復速度＋15％、各軍4個まで（泉を除き最大＋60％）。晶石化は無料で15秒に1回。魔力遮断中はその晶石の加速も停止。破壊されてもマナ上限と保有マナは減りません。</p>'+
     '<b>混雑時の移動</b><p>味方の駒と晶石を通過できます。移動先が埋まった場合は近くの空き位置へ。敵や本陣は迂回し、道が塞がっても指示を維持します。味方のいる場所へ移動するには駒をドラッグしてください。</p><b>晶石とミニオン</b><p>分裂スライムの晶石だけが30秒ごとにミニオンを1体生産します（各軍4体）。赤竜の晶石は8秒ごとに砲撃。氷狼は移動補助、岩の守護者は防御。魔力遮断で固有能力とマナ加速が停止します。晶脈の泉は付与先が壊れるまで有効です。</p>'+
@@ -925,7 +926,11 @@ function frame(ts){
   requestAnimationFrame(frame);
 }
 Decks.bind(collection);
-magicArt.onload=art.onload=()=>{handKey='';dirty=true;sync();Decks.repaint()};
+for(const sheet of [creatures,incantations,magicArt,art]){
+  sheet.onload=()=>{handKey='';dirty=true;sync();Decks.repaint()};
+}
+creatures.src='creatures.webp';
+incantations.src='incantations.webp';
 magicArt.src='../crystal-battle/spells.webp';
 art.src='../crystal-battle/atlas.webp';
 start();new ResizeObserver(resize).observe(board);resize();requestAnimationFrame(frame);

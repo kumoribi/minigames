@@ -17,15 +17,16 @@ const Decks=(()=>{
   }
   const current=()=>book.slots[book.index];
   const count=id=>current().ids.filter(v=>v===id).length;
-  const image=id=>'<canvas data-art="'+id+'" width="120" height="120"></canvas>';
+  const image=(id,side=120)=>'<canvas data-art="'+id+'" width="'+side+'" height="'+side+'"></canvas>';
   function repaint(){
     for(const canvas of document.querySelectorAll('canvas[data-art]')){
       if(canvas.dataset.done)continue;
       const id=+canvas.dataset.art,c=canvas.getContext('2d');
-      if(art.naturalWidth&&magicArt.naturalWidth)canvas.dataset.done='1';
-      c.clearRect(0,0,120,120);
-      if(id===8||!cards[id].spell){sprite(c,id,60,60,116,112);continue}
-      spellArt(c,id,120);
+      if(artReady(id))canvas.dataset.done='1';
+      const side=canvas.width;
+      c.clearRect(0,0,side,side);
+      if(id===8||!cards[id].spell){sprite(c,id,side/2,side/2,side-4,side-8);continue}
+      spellArt(c,id,side);
     }
   }
   function message(text){
@@ -109,7 +110,7 @@ const Decks=(()=>{
   }
   function detail(id){
     const c=cards[id];
-    tools(c.name,image(id)+'<p>♦ '+c.cost+'　'+(c.spell?'魔法 · '+c.kind+' · 詠唱'+c.seconds+'秒':'攻撃 '+c.atk+'　耐久 '+c.hp+'　速度 '+c.speed+'　射程 '+c.range)+'</p><p>'+c.info+'</p><button id="addOne">1枚追加</button>');
+    tools(c.name,image(id,200)+'<p>♦ '+c.cost+'　'+(c.spell?'魔法 · '+c.kind+' · 詠唱'+c.seconds+'秒':'攻撃 '+c.atk+'　耐久 '+c.hp+'　速度 '+c.speed+'　射程 '+c.range)+'</p><p>'+c.info+'</p><button id="addOne">1枚追加</button>');
     $('#addOne').disabled=count(id)>=4||current().ids.length>=40;
     $('#addOne').onclick=()=>{change(id,1);$('#deckTools').close()};
   }

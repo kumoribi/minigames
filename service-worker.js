@@ -1,4 +1,4 @@
-const CACHE = 'minigames-v100';
+const CACHE = 'minigames-v101';
 const ASSETS = ['./', './index.html', './styles/common.css', './othello/', './othello/index.html', './othello/style.css', './othello/game.js', './potion-sort/', './potion-sort/index.html', './potion-sort/style.css', './potion-sort/game.js', './minesweeper/', './minesweeper/index.html', './minesweeper/style.css', './minesweeper/game.js', './2048/', './2048/index.html', './2048/style.css', './2048/game.js', './mahjong-solitaire/', './mahjong-solitaire/index.html', './mahjong-solitaire/style.css?v=15', './mahjong-solitaire/effects.css?v=2', './mahjong-solitaire/game.js?v=14', './sonar-hunt/', './sonar-hunt/index.html', './sonar-hunt/style.css?v=2', './sonar-hunt/game.js?v=2', './night-survivor/', './night-survivor/index.html', './night-survivor/style.css?v=9', './night-survivor/game.js?v=9'];
 ASSETS.push('./kingdom-sweeper/', './kingdom-sweeper/index.html', './kingdom-sweeper/style.css?v=13', './kingdom-sweeper/progress.js?v=1', './kingdom-sweeper/engine.js?v=26', './kingdom-sweeper/renderer.js?v=11', './kingdom-sweeper/game.js?v=23', './kingdom-sweeper/vendor/phaser-3.90.0.min.js');
 for (const name of ['grass','forest','food','mine','camp','lair','chest','keep','farm','house','barracks','tower','windmill','blacksmith','worker','soldier','goblin','dragon']) ASSETS.push(`./kingdom-sweeper/assets/${name}.png`);
@@ -11,7 +11,7 @@ ASSETS.push('./life-investment/legacy-v4/', './life-investment/legacy-v4/index.h
 ASSETS.push('./sushi-factory/', './sushi-factory/index.html', './sushi-factory/style.css?v=4', './sushi-factory/engine.js?v=8', './sushi-factory/game.js?v=9');
 ASSETS.push('./crystal-battle/', './crystal-battle/index.html', './crystal-battle/style.css?v=96', './crystal-battle/engine.js?v=96', './crystal-battle/effects.js?v=96', './crystal-battle/decks.js?v=96', './crystal-battle/game.js?v=96', './crystal-battle/atlas.webp', './crystal-battle/field.webp', './crystal-battle/spells.webp');
 ASSETS.push('./voxel-garden/', './voxel-garden/index.html');
-ASSETS.push('./crystal-duel/', './crystal-duel/index.html', './crystal-duel/style.css?v=100', './crystal-duel/expansion.js?v=100', './crystal-duel/engine.js?v=100', './crystal-duel/decks.js?v=100', './crystal-duel/game.js?v=100');
+ASSETS.push('./crystal-duel/', './crystal-duel/index.html', './crystal-duel/style.css?v=101', './crystal-duel/expansion.js?v=101', './crystal-duel/engine.js?v=101', './crystal-duel/decks.js?v=101', './crystal-duel/game.js?v=101', './crystal-duel/illustrations.js?v=101', './crystal-duel/creatures.webp', './crystal-duel/incantations.webp');
 // Only take over after the complete offline set has been fetched.
 self.addEventListener('install', event => event.waitUntil((async () => {
   const cache = await caches.open(CACHE);

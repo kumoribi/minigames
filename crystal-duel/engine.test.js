@@ -404,6 +404,43 @@ test('both CPUs resolve the relocation before detonating their own trap',()=>{
   play(g,1.1);assert.equal(base.hp,27);assert.equal(g.gems(s).length,0);
  }
 });
+const art=require('./illustrations.js');
+test('all expansion cards have distinct square WebP frames in the offline set',()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const worker=fs.readFileSync(path.join(__dirname,'../service-worker.js'),'utf8');
+ const {units,spells}=require('./expansion.js');
+ for(const [name,kind,entries] of [['creatures.webp','unit',units],['incantations.webp','spell',spells]]){
+  assert.ok(worker.includes("'./crystal-duel/"+name+"'"));
+  const bytes=fs.readFileSync(path.join(__dirname,name));
+  assert.equal(bytes.toString('ascii',8,16),'WEBPVP8X');
+  const w=bytes.readUIntLE(24,3)+1,h=bytes.readUIntLE(27,3)+1;
+  assert.equal(w/art.columns,h/art.rows);
+  const used=new Set();
+  for(const {id} of entries){
+   const frame=art.frames.get(id);
+   assert.equal(frame.kind,kind);
+   assert.ok(frame.col>=0&&frame.col<art.columns&&frame.row>=0&&frame.row<art.rows);
+   used.add(frame.row*art.columns+frame.col);
+  }
+  assert.equal(used.size,39);
+ }
+});
+test('character steps follow actual travel and stop when blocked, paused, relocated or reduced',()=>{
+ const g=new Game(),u=g.add(0,'unit',43,2,7);
+ const sample=(t,paused=false,reduced=false)=>art.motion(u,t,paused,reduced,false);
+ assert.ok(!sample(0).moving);
+ u.x-=.05;const original={...u},step=sample(.05);
+ assert.ok(step.moving&&step.lift>0&&step.flip);
+ assert.deepEqual(u,original);
+ assert.equal(sample(.1).lift,0);
+ u.x+=2;assert.ok(!sample(.2).moving);
+ u.x+=.05;assert.ok(!sample(.3,true).moving);
+ u.x+=.05;assert.ok(!sample(.4,false,true).moving);
+ const hawk=g.add(0,'unit',45,4,6);
+ art.motion(hawk,0,false,false,true);hawk.y-=.1;
+ const glide=art.motion(hawk,.1,false,false,true);
+ assert.ok(glide.air&&glide.lift>0);
+});
 test('all scripts and style sheets are in the offline cache',()=>{
  const fs=require('node:fs'),path=require('node:path');
  const worker=fs.readFileSync(path.join(__dirname,'../service-worker.js'),'utf8');

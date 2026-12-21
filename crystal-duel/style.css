@@ -121,7 +121,7 @@ option{background:#142844}
 #deckHint{font-size:12px;text-align:center;margin-bottom:5px}
 #deckTools label{display:block;margin-top:12px}
 #nameDeck{width:100%;height:44px;border:1px solid #64849b;border-radius:8px;padding:8px;font-size:16px}
-#deckTools canvas{display:block;margin:auto;border-radius:12px;background:#182e4c}
+#deckTools canvas{display:block;margin:auto;width:min(180px,44dvh);height:auto;border-radius:12px;background:radial-gradient(#496686,#111f37 80%);box-shadow:0 0 0 1px #deb87466}
 #redrawPanel{padding:14px;max-height:96dvh}
 #redrawPanel[open]{display:flex;flex-direction:column;gap:8px}
 #redrawPanel :is(h2,p,button){margin:0}
@@ -182,7 +182,11 @@ time{font-size:18px;letter-spacing:.06em}
 #graveList small{display:block;color:#bdcfe4;font-weight:500}
 #leaveGrave{position:sticky;bottom:0}
 #preview{position:fixed;z-index:4;pointer-events:none;left:50%;top:44%;transform:translate(-50%,-50%);width:230px;padding:16px;background:linear-gradient(145deg,#1d3653,#070f20);box-shadow:0 12px 45px #000a;border:2px solid #efca83;border-radius:14px;text-align:center;line-height:1.5}
-#preview canvas{display:block;margin:0 auto 8px;border-radius:10px}
+#preview canvas{display:block;margin:0 auto 8px;width:min(158px,26dvh);height:auto;border-radius:10px;background:radial-gradient(#496686,#111f37 80%)}
+@media(max-height:480px){
+ #preview{top:50%;padding:8px;font-size:12px;line-height:1.35}
+ #preview canvas{width:min(110px,28dvh);margin-bottom:5px}
+}
 #preview p{margin:4px 0;color:#89dfec;font-size:12px}
 footer{padding:4px 5px 0;background:linear-gradient(160deg,#18344d,#0d192b 60%,#162638)}
 #hand{gap:2px;padding:5px 0 2px}
@@ -195,13 +199,12 @@ footer{padding:4px 5px 0;background:linear-gradient(160deg,#18344d,#0d192b 60%,#
 .card b{font-size:13px;line-height:17px;width:18px;top:-3px;left:-1px}
 .card small{font-size:clamp(9px,17cqw,13px);letter-spacing:-.06em}
 .card.magic small{letter-spacing:-.04em}
-#hint{max-height:4em;overflow:auto}
+#hint{max-height:4.05em;overflow:auto}
 #choices{overflow-y:auto}
 @media(max-width:365px){
  .bar,.bar:has(#redraw:not([hidden])){gap:3px}
  .bar button,.actions button,#redraw,#run{padding:0 4px;font-size:12px}
  #income{font-size:10px}
- .card em:last-child{display:none}
  .card.magic small{font-size:9px}
  #hand{gap:1px}
 }
@@ -212,11 +215,13 @@ footer{padding:4px 5px 0;background:linear-gradient(160deg,#18344d,#0d192b 60%,#
  #field{grid-area:2/1/4/2}
  footer{grid-area:3/2/4/3;display:flex;flex-direction:column;justify-content:center;border:none;padding:6px}
  .brand{font-size:20px}
- .card canvas{height:min(17dvh,76px)}
- #preview{left:27%}
+ .card canvas{height:auto;max-height:min(17dvh,76px)}
+ #preview{left:clamp(108px,calc(50% - 155px),27%);max-width:max(200px,calc(100vw - 322px))}
 }
 @media(orientation:landscape) and (max-height:380px){
  .actions{margin:0}.card canvas{height:37px}
+ .actions #hint{font-size:11px;line-height:1.25;max-height:3.75em}
+ .actions:has(#swap:not([hidden])){margin-bottom:6px}
 }
 
 /* The casting queue shares the title slot and never overlaps the battlefield. */
@@ -271,6 +276,14 @@ header>*{flex-shrink:0}
 #hint{font-size:12px}
 #rival{font-variant-numeric:tabular-nums}
 .card b{top:0;left:0}
+.card.illustrated canvas{
+ background:radial-gradient(circle at 53% 55%,#fff5c755 0%,transparent 46%,#ffe3a64d 47%,transparent 51%),
+   radial-gradient(circle at 55% 50%,var(--tint) 6%,#10172b 77%);
+}
+.card.illustrated b,.card.magic b{box-shadow:0 1px 3px #050d22b0}
+@media(max-width:410px),(max-height:410px){
+ .card b{width:16px;line-height:15px;font-size:12px}
+}
 @media(orientation:landscape) and (min-height:560px){
  footer{padding:12px 18px;gap:4px;background:radial-gradient(ellipse at 15% 9%,#253e52,#111e34 48%,#091122)}
  #focus{display:flex;align-items:center;gap:16px;min-height:110px;padding:6px 0 12px;border-bottom:1px solid #e8bd6a54}
