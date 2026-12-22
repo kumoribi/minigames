@@ -47,13 +47,20 @@ function trial(a,b,seed,step,counts){
   for(const side of [0,1])check(g,side,expected[side]);
   return {round,first,stuck,result:g.result,time:g.t*2,reason:g.reason};
 }
-function season(distance=13,base=9381,step=.1){
+function* pairings(n,distance=Math.floor(n/2)){
+  for(let j=1;j<=Math.min(distance,n/2);j++){
+    // Opposite positions on an even ring repeat the same pair after half a turn.
+    const starts=2*j===n?j:n;
+    for(let a=0;a<starts;a++)yield [a,(a+j)%n,j];
+  }
+}
+function season(distance,base=9381,step=.1){
   const stats=presets.map((p,i)=>({i,name:p.name,games:0,wins:0,draws:0,late:0,never:0,stuck:0,fallen:0,empty:0}));
   for(const d of presets)assert.ok(validDeck(d.ids));
   const counts=Array(cards.length).fill(0),reasons={};
   let matches=0,total=0;
-  for(let j=1;j<=Math.min(distance,(N-1)/2);j++)for(let a=0;a<N;a++){
-    const b=(a+j)%N,seed=base+37337*(a*N+j);
+  for(const [a,b,j] of pairings(N,distance)){
+    const seed=base+37337*(a*N+j);
     for(const [i,k] of [[a,b],[b,a]]){
       const m=trial(i,k,seed,step,counts);
       matches++;total+=m.time;reasons[m.reason]=(reasons[m.reason]||0)+1;
@@ -68,4 +75,4 @@ function season(distance=13,base=9381,step=.1){
   return {matches,seconds:Math.round(total/matches),reasons,stats,unused:pool.filter(id=>!counts[id]).map(id=>cards[id].name),counts};
 }
 if(require.main===module)console.log(JSON.stringify(season(...process.argv.slice(2).map(Number))));
-module.exports={season};
+module.exports={season,pairings};

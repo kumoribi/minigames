@@ -321,11 +321,36 @@ test('aura follows a crystal to the grave and mill does not count as drawing',()
  assert.deepEqual(enemy.grave.map(e=>e.id),[2,5]);enemy.hand[1]=null;play(g,2);assert.equal(g.result,0);
 });
 
+test('the 28th deck can open both flanks in neutral ground with starting mana',()=>{
+ const deck=presets[27],army=deck.ids.filter(id=>!cards[id].spell);
+ assert.equal(deck.name,'電光石火');
+ assert.equal(army.length,24);
+ assert.equal(new Set(army).size,7);
+ assert.ok(army.every(id=>cards[id].haste));
+ const g=new Game(false,1,9381,deck.ids,27),p=g.players[0];
+ for(const [id,x] of [[1,1.8],[43,4.2]])assert.equal(g.place(0,take(g,id),false,x,2.8),'');
+ assert.equal(p.mana,0);assert.equal(g.advanceArmy(0),2);
+ play(g,.5);assert.ok(g.troops(0).every(u=>u.y<2.8));
+});
+test('league covers each distinct pairing once for even and odd deck counts',()=>{
+ const {pairings}=require('./balance.js');
+ for(const n of [27,28]){
+  const seen=new Set();
+  for(const [a,b] of pairings(n)){
+   assert.ok(a>=0&&a<n&&b>=0&&b<n&&a!==b);
+   const key=[a,b].sort((x,y)=>x-y).join(',');
+   assert.ok(!seen.has(key));seen.add(key);
+  }
+  assert.equal(seen.size,n*(n-1)/2);
+  assert.equal([...pairings(n,1)].length,n);
+ }
+});
+
 test('every playable card appears in a valid preset and every spell has a resolving path',()=>{
  const {pool,spells}=require('./engine.js');
- assert.equal(pool.length,117);assert.equal(spells.length,67);assert.equal(presets.length,27);
+ assert.equal(pool.length,117);assert.equal(spells.length,67);assert.equal(presets.length,28);
  assert.equal(new Set(pool.map(id=>cards[id].name)).size,117);
- assert.equal(new Set(presets.map(d=>d.ids.slice().sort().join(','))).size,27);
+ assert.equal(new Set(presets.map(d=>d.ids.slice().sort().join(','))).size,28);
  for(const d of presets)assert.ok(d.tip&&validDeck(d.ids));
  for(const id of pool)assert.ok(presets.some(d=>d.ids.includes(id)));
  for(const c of spells){
