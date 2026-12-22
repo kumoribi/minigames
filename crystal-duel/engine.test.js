@@ -531,3 +531,139 @@ test('all scripts and style sheets are in the offline cache',()=>{
   assert.ok(worker.includes("'./"+key+"'"),key);
  }
 });
+
+// Targeted fixtures freeze the ordinary decision clock but keep the built-in
+// response clock live. No call to cast/place on behalf of the CPU in these tests.
+function tacticsBoard(deck,hand,level=2,mana=6){
+ const g=new Game(false,level,921,presets[0].ids,deck-1),p=g.players[1];
+ p.hand=hand.concat(Array(7-hand.length).fill(null));p.mana=mana;
+ g.aiAt=1e6;g.paused=false;g.t=45;g.nextDraw=50;
+ const wait=seconds=>{for(let i=0;i<Math.round(seconds*20);i++)g.advanceReal(.05)};
+ return {g,p,wait};
+}
+test('all decks have native priorities and identical normal clocks for the two highest levels',()=>{
+ const {levels}=require('./engine.js');
+ assert.deepEqual(levels.map(x=>x.interval),[7,4.5,2.6,2.6]);
+ const profiles=new Set();
+ for(const [i,deck] of presets.entries()){
+  const g=new Game(false,3,77,deck.ids,i),p=g.minds[1].profile;
+  profiles.add(p);assert.equal(g.minds[0].profile,p);
+  for(const key of ['units','gems','spells'])for(const id of p[key]){
+   assert.ok(deck.ids.includes(id),deck.name+' '+id);
+   assert.equal(!!cards[id].spell,key==='spells');
+  }
+  assert.equal(g.aiAt,1.5);
+ }
+ assert.equal(profiles.size,28);
+});
+test('intermediate coordinates rabbit and growth, beginner does not stack the missile',()=>{
+ const {g,p,wait}=tacticsBoard(28,[43,23],1,3);
+ g.cpu();const rabbit=g.troops(1)[0];
+ assert.equal(rabbit.id,43);assert.ok(rabbit.y>2.5&&rabbit.y<6.5);
+ assert.equal(p.mana,0);wait(1.1);
+ assert.equal(g.attackPower(rabbit),3);assert.equal(rabbit.hp,4);
+ for(const level of [0,1,2,3]){
+  const {g,wait}=tacticsBoard(4,[15,16],level);
+  g.add(1,'gem',0,2,1);g.cpu();wait(1.1);
+  assert.equal(g.players[0].base.hp,level?27:30);
+ }
+});
+test('advanced wolf waits for its first hit and resets fatigue on that exact wolf',()=>{
+ const {g,wait}=tacticsBoard(28,[44,23,103]);
+ const wall=g.add(0,'unit',2,2,5.6);
+ g.cpu();const wolf=g.troops(1)[0];assert.equal(wolf.id,44);
+ assert.equal(g.stack[0].id,23);wait(1.1);
+ assert.equal(g.attackPower(wolf),4);
+ wait(.5);assert.equal(g.stack.at(-1).id,103);assert.equal(g.stack.at(-1).target,wolf);
+ wait(1.6);assert.equal(g.stack.length,0);assert.equal(g.minds[1].pending,null);
+ assert.equal(wall.hp,4);assert.equal(wolf.hp,5);
+});
+test('gold sacrifice funds a rider above the initial cap, split and altar buff both children',()=>{
+ const {g,p,wait}=tacticsBoard(19,[19,27,74],2,3);g.t=0;g.nextDraw=5;
+ g.cpu();assert.equal(g.stack[0].id,27);wait(1.2);
+ assert.equal(g.cap(1),3);assert.equal(g.troops(1)[0].id,74);assert.ok(p.mana>=1);
+ const b=tacticsBoard(23,[20,28,115],2,4),left=b.p.deck.length;
+ b.g.cpu();b.wait(2.2);
+ assert.equal(b.p.deck.length,left-2);
+ assert.deepEqual(b.g.troops(1).map(u=>[u.id,b.g.attackPower(u),u.hp]),[[21,2,3],[21,2,3]]);
+});
+test('meteor and ring overlap in real time and a pause stops the follow-up timer',()=>{
+ const {g,wait}=tacticsBoard(22,[91,92],2,5);
+ const target=g.add(0,'unit',2,2,5);g.cpu();assert.equal(g.stack.at(-1).id,92);
+ g.paused=true;wait(5);assert.equal(g.stack.length,1);g.paused=false;
+ wait(1.6);assert.deepEqual(g.stack.map(e=>e.id),[92,91]);
+ wait(2.5);assert.equal(target.hp,7);assert.ok(target.bound>g.t);
+});
+test('phoenix draws three then returns from the grave, without risking an empty deck',()=>{
+ for(const risky of [false,true]){
+  const {g,p,wait}=tacticsBoard(25,[28,34],2,4);
+  const bird=g.add(1,'unit',81,2,4);bird.card=81;bird.hp=2;
+  if(risky)p.deck=p.deck.slice(0,g.remainingDraws()+2);
+  const left=p.deck.length;
+  g.cpu();wait(5.2);
+  assert.equal(p.deck.length,left-(risky?0:3));
+  const next=g.troops(1)[0];assert.equal(next.id,81);
+  if(risky)assert.equal(next,bird);
+  else {assert.notEqual(next,bird);assert.equal(next.hp,5);assert.ok(next.y<=1)}
+ }
+});
+test('recheck plans after a target dies, a counter resolves or the base comes under attack',()=>{
+ for(const mode of ['kill','raid','counter']){
+  const {g,p,wait}=tacticsBoard(22,[91,92],2,5);
+  const foe=g.add(0,'unit',2,2,5);g.cpu();
+  if(mode==='kill')g.hurt(foe,99,true);
+  if(mode==='raid')g.add(0,'unit',1,2,1);
+  if(mode==='counter')queue(g,0,COUNTER);
+  wait(2);assert.ok(p.hand.includes(91));assert.equal(g.minds[1].pending,null);
+ }
+});
+test('super saves a counter against a visible setup, interrupts a zero-cost altar and ignores hidden cards',()=>{
+ for(const secret of [0,20]){
+  const {g,p,wait}=tacticsBoard(5,[29,10,5],3,3);
+  g.add(1,'unit',2,1,1);
+  const prey=g.add(0,'unit',19,4,6);g.add(0,'unit',20,3,6);
+  const gem=g.add(0,'gem',secret,2,8);assert.equal(g.visible(gem,1),null);
+  Object.defineProperty(g.players[0],'hand',{get(){throw Error('read opponent hand')},configurable:true});
+  g.cpu();assert.equal(p.mana,3);assert.ok(p.hand.includes(29));
+  Object.defineProperty(g.players[0],'hand',{value:[27],configurable:true});
+  assert.equal(g.cast(0,0,prey.x,prey.y),'');wait(.85);assert.equal(g.stack.at(-1).id,29);
+  wait(1.1);assert.equal(prey.hp,1);assert.equal(g.stack.length,0);
+ }
+});
+
+test('full bomb hand is not converted into a lone suicide attacker',()=>{
+ const {g,p,wait}=tacticsBoard(4,[0,15,16],1,0);
+ g.cpu();assert.deepEqual(g.stack.map(e=>e.id),[16,15]);
+ assert.equal(g.gems(1).length,1);assert.equal(g.troops(1).length,0);
+ wait(1.2);assert.equal(g.players[0].base.hp,27);assert.ok(p.mana>=2);
+});
+test('a close raid cancels a saved combo and the CPU can commit the mana to defence',()=>{
+ const {g,p}=tacticsBoard(22,[92,91,48],2,3);
+ g.add(1,'unit',51,6,4);g.add(0,'unit',2,2,6);
+ g.cpu();assert.ok(g.minds[1].saving);assert.equal(p.mana,3);
+ g.add(0,'unit',45,2,1);g.cpu();assert.equal(g.minds[1].saving,null);
+ assert.ok(g.troops(1).some(v=>v.id===48&&v.y<=2.5));
+});
+test('different deck plans choose striking or defending from the same position',()=>{
+ for(const d of [9,28]){
+  const {g}=tacticsBoard(d,[],2);
+  const unit=g.add(1,'unit',1,1,2);
+  g.cpu();assert.equal(unit.advance,d===28);
+ }
+});
+test('an unknown crystal and an invisible attacker supply no counterspell clue',()=>{
+ for(const id of [0,20]){
+  const {g,p,wait}=tacticsBoard(5,[29],3,3);
+  const hidden=g.add(0,'unit',39,3,1),gem=g.add(0,'gem',id,1,7);
+  assert.equal(g.visible(gem,1),null);assert.ok(hidden.hidden);
+  g.players[0].hand=[16];assert.equal(g.cast(0,0,1,7),'');
+  wait(.85);assert.equal(g.stack.length,1);assert.ok(p.hand.includes(29));
+ }
+});
+test('super can read a visible activation plus relocation even when the crystal is unidentified',()=>{
+ const {g,p,wait}=tacticsBoard(5,[29],3,2),gem=g.add(0,'gem',0,2,7);
+ g.players[0].hand=[16,15];
+ assert.equal(g.cast(0,0,2,7),'');assert.equal(g.cast(0,1,3,1,gem),'');
+ wait(.85);assert.equal(g.stack.at(-1).id,29);wait(1.1);
+ assert.equal(p.base.hp,30);assert.equal(gem.hp,0);assert.equal(gem.y,7);
+});

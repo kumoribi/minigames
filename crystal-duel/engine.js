@@ -150,13 +150,16 @@ const Battle = (() => {
     return true;
   }
   const steps=[[0,-1],[0,1],[-1,0],[1,0],[-1,-1],[1,-1],[-1,1],[1,1]];
+  const tactics=(typeof module!=='undefined'?require('./tactics.js'):CrystalTactics)(
+    {cards,within,home,flying,reaches,RATE,H});
+  const levels=tactics.levels;
   class Game {
     constructor(open=false,level=1,seed=1,deck=presets[0].ids,opponent=null){
       if(!validDeck(deck))throw new Error('デッキは40枚、同名は4枚までです');
       this.beforeStart=true;
       this.formationOpen=open;
       this.seed=seed; this.level=level; this.t=0; this.paused=true; this.result=null;
-      this.history=[];this.stack=[];this.zones=[]; this.units=[]; this.serial=0; this.events=[]; this.aiAt=[5,3,1.5][level];
+      this.history=[];this.stack=[];this.zones=[]; this.units=[]; this.serial=0; this.events=[]; this.aiAt=levels[level].start;
       this.nextPulse=RECOVERY_SECONDS;this.nextDraw=DRAW_SECONDS;
       this.players=[0,1].map(side=>({
         mana:3,ready:0,freeze:0,swapAt:0,hand:[],grave:[],exile:[],exhausted:false,deck:side?[]:deck.slice(),redraw:true,
@@ -170,9 +173,8 @@ const Battle = (() => {
         this.shuffle(p.deck);
         p.hand=p.deck.splice(0,HAND_LIMIT);
       }
-      const cpu=this.players[1];
-      const replace=cpu.hand.flatMap((id,i)=>cards[id].spell||cards[id].cost>3?[i]:[]);
-      if(replace.length)this.mulligan(1,replace);
+      this.minds=[tactics.mind(presets.find(d=>d.ids===deck)?.name),tactics.mind(presets[this.cpuPreset].name)];
+      this.cpuRedraw(1);
       if(open) for(const s of [0,1]){
         const row=s?1:8;
         const ids=s?[4,2,[0,19,20][Math.floor(this.random()*3)]]:[2,0,4];
@@ -182,6 +184,7 @@ const Battle = (() => {
         this.add(s,'unit',2,s?3:5,s?3:6);
       }
     }
+    cpuRedraw(s){tactics.redraw(this,s)}
     random(){
       this.seed=(Math.imul(this.seed,1664525)+1013904223)>>>0;
       return this.seed/4294967296;
@@ -456,7 +459,7 @@ const Battle = (() => {
           }
         }else{
           const reason=this.applySpell(e,false);
-          if(!reason){this.log(e.s,cards[e.id].name+'を解決');continue}
+          if(!reason){e.resolved=true;this.log(e.s,cards[e.id].name+'を解決');continue}
           if(e.id===SPRING)p.grave.push({id:e.id});
           this.log(e.s,cards[e.id].name+'は不発 · '+reason);
           this.emit('spell',p.base,cards[e.id].name+' 不発',null,reason);
@@ -1056,7 +1059,7 @@ const Battle = (() => {
       for(const e of this.stack)if(e.s===s)margin-=EXTRA_DRAWS[e.id]||0;
       return margin;
     }
-    tryMagic(s=1){
+    tryMagic(s=1,budget=0){
       const margin=this.drawMargin(s);
       const p=this.players[s],allies=this.units.filter(u=>u.s===s&&u.type==='unit'&&u.hp>0),
         foes=this.units.filter(u=>u.s!==s&&!u.hidden&&u.type==='unit'&&u.hp>0),
@@ -1071,7 +1074,7 @@ const Battle = (() => {
       // The relocation on top resolves first. The earlier activation stays
       // locked to the same crystal, even if it has moved in the meantime.
       const move=p.hand.indexOf(15),bomb=gems.find(v=>v.id===0&&v.muted<=this.t);
-      if(move>=0&&trigger>=0&&bomb){
+      if(this.level>0&&move>=0&&trigger>=0&&bomb&&!tactics.threat(this,s)){
         const base=this.players[1-s].base;
         const positions=steps.map(([dx,dy])=>({x:base.x+dx,y:base.y+dy}))
           .filter(v=>within(v,base,1)&&this.free(v.x,v.y))
@@ -1082,6 +1085,11 @@ const Battle = (() => {
         }
       }
       const slots=[...p.hand.keys()];
+      if(this.level){
+        const order=this.minds[s].profile.spells;
+        const rank=id=>order.includes(id)?order.indexOf(id):order.length;
+        slots.sort((a,b)=>rank(p.hand[a])-rank(p.hand[b]));
+      }
       if(margin<0){
         // Prefer returning cards to the deck while the deficit can still be covered.
         const priority=i=>p.hand[i]===RECYCLE?2:p.hand[i]===120?1:0;
@@ -1089,7 +1097,8 @@ const Battle = (() => {
       }
       for(const i of slots){
         const id=p.hand[i];
-        if(id==null||!cards[id].spell||p.mana<cards[id].cost)continue;
+        if(id==null||!cards[id].spell||p.mana-budget<cards[id].cost)continue;
+        if(tactics.defer(this,s,id))continue;
         if(EXTRA_DRAWS[id]&&margin<EXTRA_DRAWS[id])continue;
         if(cards[id].limit){
           if(id===RECYCLE&&margin>=0)continue;
@@ -1180,49 +1189,61 @@ const Battle = (() => {
     cpu(s=1){
       const p=this.players[s];
       const army=this.troops(s);
-      if(army.length>=2||this.t>=25||army.some(u=>cards[u.id].haste||u.id===0)){
-        for(const u of army)if(!u.guard&&!u.order&&!u.escort)u.advance=true;
+      const foes=tactics.enemyUnits(this,s);
+      tactics.direct(this,s,army,foes);
+      if(tactics.combo(this,s,army,foes))return;
+      const style=this.minds[s].profile.style;
+      // With the whole missile in hand, prepare the crystal instead of
+      // spending the last slime as an ordinary unit.
+      if(this.level&&style==='bomb'&&!tactics.threat(this,s)&&[0,15,16].every(id=>p.hand.includes(id))&&
+         !this.gems(s).some(v=>v.id===0)&&this.free(3,s?1:8)&&!this.place(s,p.hand.indexOf(0),true,3,s?1:8)){
+        this.tryMagic(s);return;
       }
+      const {keep,mana:budget}=tactics.reserve(this,s,foes,army);
       // During the opening, follow the first crystal with a unit before spending
       // its mana on an offensive spell or investing in another crystal.
       const count=this.gems(s).length;
       const deployFirst=!army.length&&count>0&&this.t<=CAP_STEP&&
         p.hand.some(id=>id!=null&&!cards[id].spell&&cards[id].cost<=p.mana);
-      const defendNow=!army.length&&this.units.some(u=>u.s!==s&&u.type==='unit'&&!u.hidden&&within(p.base,u,4))&&
+      const defendNow=(!army.length&&foes.some(u=>within(p.base,u,4))||tactics.threat(this,s)&&!army.some(u=>within(p.base,u,3)))&&
         p.hand.some(id=>id!=null&&!cards[id].spell&&cards[id].cost<=p.mana);
-      const cast=!deployFirst&&!defendNow&&this.tryMagic(s);
+      const cast=!deployFirst&&!defendNow&&this.tryMagic(s,budget);
       if(this.result!==null)return;
       const cap=this.cap(s);
       const available=p.hand.filter(id=>id!=null);
       if(!available.length)return;
       const preserve=this.drawMargin(s)<=0;
       if(!cast&&p.deck.length&&this.t>=p.swapAt){
-        const unused=available.filter(id=>cards[id].spell&&!cards[id].response&&
+        const unused=available.filter(id=>!keep.has(id)&&cards[id].spell&&!cards[id].response&&
           !(preserve&&(id===RECYCLE||id===120)));
         if(unused.length)this.exchange(s,p.hand.indexOf(unused[Math.floor(this.random()*unused.length)]));
         else if(!army.length){
           // Choose only from our hand. The next draw is private until the exchange.
-          const spare=available.find(id=>cards[id].response)??available.find(id=>cards[id].cost>cap);
+          const spare=available.find(id=>!keep.has(id)&&cards[id].response)??available.find(id=>!keep.has(id)&&cards[id].cost>cap);
           if(spare!=null)this.exchange(s,p.hand.indexOf(spare));
         }
       }
       const monsters=p.hand.filter(id=>id!=null&&!cards[id].spell);
       // With no troops, keep the cheapest monster available to summon.
-      const spare=monsters.slice();
-      if(!army.length&&spare.length){
-        const keep=spare.reduce((a,b)=>cards[a].cost<=cards[b].cost?a:b);
-        spare.splice(spare.indexOf(keep),1);
+      const spare=monsters.filter(id=>!keep.has(id));
+      if(!army.length&&monsters.length){
+        const cheapest=monsters.reduce((a,b)=>cards[a].cost<=cards[b].cost?a:b);
+        if(spare.includes(cheapest))spare.splice(spare.indexOf(cheapest),1);
       }
-      const gem=!deployFirst&&!defendNow&&spare.length>0&&count<GEM_LIMIT&&this.t>=p.ready&&
-        (count<2||monsters.every(id=>cards[id].cost>cap)||monsters.length>=3);
-      if(this.level===2){
+      const fast=this.level&&style==='rush'&&monsters.some(id=>cards[id].haste&&cards[id].cost<=p.mana-budget);
+      const sortie=this.level&&style==='bomb'&&monsters.includes(1)&&p.mana>=2&&!army.length&&
+        !(spare.includes(0)&&p.hand.includes(15)&&p.hand.includes(16));
+      const gem=!deployFirst&&!defendNow&&!sortie&&spare.length>0&&count<GEM_LIMIT&&this.t>=p.ready&&
+        !(fast&&!army.length&&monsters.length>1&&monsters.every(id=>cards[id].haste))&&
+        (count<(style==='ramp'&&this.level?3:2)||monsters.every(id=>cards[id].cost>cap)||monsters.length>=3);
+      if(this.level>=2){
         // Use only revealed identities. Ranged units can safely prioritize a known trap.
         for(const u of this.units.filter(v=>v.s===s&&v.type==='unit'&&!v.order&&!v.guard)){
           const trap=this.units.find(v=>v.s!==s&&v.type==='gem'&&this.visible(v,s)===0&&within(u,v,3));
           if(trap&&cards[u.id].range===2)this.command(u,trap.x,trap.y);
         }
       }
-      let options=(gem?spare:monsters).map(id=>cards[id]).filter(c=>gem||c.cost<=p.mana);
+      let options=(gem?spare:monsters).map(id=>cards[id]).filter(c=>gem||c.cost<=p.mana-budget);
       if(preserve){
         const safe=options.filter(c=>gem?!['study','sow'].includes(c.rune):
           !['study','sow'].includes(c.enter)&&c.death!=='study');
@@ -1235,8 +1256,9 @@ const Battle = (() => {
         !army.some(u=>flying(u)||reaches(u));
       const rating=c=>{
         const intercept=airThreat&&(c.id===2||c.id===3||c.id===5||c.reach||c.air);
-        if(gem)return c.hp+(c.id===0?(p.hand.includes(15)&&p.hand.includes(16)?16:7):0)+(c.id===20&&p.hand.includes(115)?12:0)-(intercept?12:0);
-        return c.cost+(wantsScout&&c.id===3?4:0)+(intercept?8:0);
+        const bonus=tactics.score(this,s,c,gem);
+        if(gem)return bonus+c.hp+(this.level&&c.id===0?(p.hand.includes(15)&&p.hand.includes(16)?16:7):0)+(this.level&&c.id===20&&p.hand.includes(115)?12:0)-(intercept?12:0);
+        return bonus+c.cost+(wantsScout&&c.id===3?4:0)+(intercept?8:0);
       };
       options.sort((a,b)=>rating(b)-rating(a));
       const choice=options[this.random()<.72?0:Math.floor(this.random()*options.length)];
@@ -1247,14 +1269,20 @@ const Battle = (() => {
       const rows=gem?[1,0,2]:forward?[4,3,5,6,2,1,0]:[2,1,0];
       for(const row of rows)for(let n=0;n<W;n++){
         const x=(n+start)%W,y=s?row:H-1-row;
-        if(this.free(x,y)){this.place(s,p.hand.indexOf(choice.id),gem,x,y);return}
+        if(this.free(x,y)){
+          const error=this.place(s,p.hand.indexOf(choice.id),gem,x,y);
+          if(!error&&!gem&&this.level&&choice.haste&&(style==='rush'||style==='bomb')&&forward)this.at(x,y).advance=true;
+          return;
+        }
       }
     }
     respond(s){
+      if(this.minds[s].pending)tactics.follow(this,s);
       const top=this.stack.at(-1),cpu=this.players[s];
       if(top?.s===1-s&&this.t-top.at>=.4&&!top.seen){
         top.seen=true;
         if(top.id===TAX&&cpu.mana>=2)this.payTax(s);
+        else if(this.level===3)tactics.disrupt(this,s,top);
         else{
           const slot=cpu.hand.findIndex(id=>cards[id]?.response&&cards[id].cost<=cpu.mana);
           if(slot>=0&&cards[top.id].cost>=2)this.cast(s,slot);
@@ -1283,7 +1311,7 @@ const Battle = (() => {
       if(Number.isFinite(this.aiAt))this.respond(1);
       this.settle();
       if(this.result!==null)return;
-      if(this.t+1e-8>=this.aiAt){this.cpu();this.aiAt=this.t+[7,4.5,2.6][this.level]}
+      if(this.t+1e-8>=this.aiAt){this.cpu();this.aiAt=this.t+levels[this.level].interval}
       if(this.result!==null)return;
       const actors=this.units.filter(u=>u.hp>0&&u.type!=='base').sort((a,b)=>a.key-b.key);
       for(const u of actors)this.support(u);
@@ -1314,6 +1342,6 @@ const Battle = (() => {
       if(!a||!b||this.t>=MATCH_SECONDS){this.result=a===b?2:a>b?0:1;this.paused=true}
     }
   }
-  return {Game,cards,spells,flying,W,H,HOME_ROWS,home,canSummonNeutral,zoneError,pool,presets,validDeck,MATCH_SECONDS,secondsLeft,LEAF_RANGE,GAP,HAND_LIMIT,GEM_LIMIT,MINION,MINION_LIMIT,PRODUCTION,GROW,POISON,GUST,COLLAPSE,BLACK,RED,COUNTER,TAX,BLINK,RESCUE,BIND,SHADE,PRIEST,REVIVE,RECLAIM,EXILE,RECYCLE,RAISE,MILL,SPRING};
+  return {Game,cards,spells,flying,levels,W,H,HOME_ROWS,home,canSummonNeutral,zoneError,pool,presets,validDeck,MATCH_SECONDS,secondsLeft,LEAF_RANGE,GAP,HAND_LIMIT,GEM_LIMIT,MINION,MINION_LIMIT,PRODUCTION,GROW,POISON,GUST,COLLAPSE,BLACK,RED,COUNTER,TAX,BLINK,RESCUE,BIND,SHADE,PRIEST,REVIVE,RECLAIM,EXILE,RECYCLE,RAISE,MILL,SPRING};
 })();
 if(typeof module!=='undefined')module.exports=Battle;

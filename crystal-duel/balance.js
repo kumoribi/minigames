@@ -1,6 +1,6 @@
 'use strict';
 // Repeatable CPU mirror matches. Each pairing is played from both sides.
-const {Game,cards,presets,pool,validDeck}=require('./engine.js');
+const {Game,cards,presets,pool,validDeck,levels}=require('./engine.js');
 const assert=require('node:assert/strict');
 const N=presets.length;
 function check(g,side,expected){
@@ -11,13 +11,12 @@ function check(g,side,expected){
   assert.deepEqual(all.sort(),expected);
   assert.ok(p.mana>=0&&g.gems(side).length<=4&&p.hand.length===7&&g.troops(side).length<=9&&g.minions(side).length<=4);
 }
-function trial(a,b,seed,step,counts){
-  const g=new Game(false,1,seed,presets[a].ids,b);
-  const p=g.players[0],swap=p.hand.flatMap((id,i)=>cards[id].spell||cards[id].cost>3?[i]:[]);
-  if(swap.length)g.mulligan(0,swap);
+function trial(a,b,seed,step,counts,level){
+  const g=new Game(false,level,seed,presets[a].ids,b);
+  g.cpuRedraw(0);
   const first=[Infinity,Infinity],stuck=[0,0],round=[a,b],expected=round.map(n=>presets[n].ids.slice().sort());
   g.paused=false;g.aiAt=Infinity;
-  let next=3,turn=seed%2;
+  let next=levels[level].start,turn=seed%2;
   const place=g.place.bind(g),cast=g.cast.bind(g);
   g.place=(s,i,gem,x,y)=>{
     const id=g.players[s].hand[i],error=place(s,i,gem,x,y);
@@ -39,7 +38,7 @@ function trial(a,b,seed,step,counts){
         g.cpu(side);
         if(g.players[side].hand.every(id=>id!=null)&&!g.troops(side).length)stuck[side]++;
       }
-      turn=1-turn;next+=4.5;
+      turn=1-turn;next+=levels[level].interval;
     }
     if(j%500===0)for(const side of [0,1])check(g,side,expected[side]);
   }
@@ -54,7 +53,7 @@ function* pairings(n,distance=Math.floor(n/2)){
     for(let a=0;a<starts;a++)yield [a,(a+j)%n,j];
   }
 }
-function season(distance,base=9381,step=.1){
+function season(distance,base=9381,step=.1,level=1){
   const stats=presets.map((p,i)=>({i,name:p.name,games:0,wins:0,draws:0,late:0,never:0,stuck:0,fallen:0,empty:0}));
   for(const d of presets)assert.ok(validDeck(d.ids));
   const counts=Array(cards.length).fill(0),reasons={};
@@ -62,7 +61,7 @@ function season(distance,base=9381,step=.1){
   for(const [a,b,j] of pairings(N,distance)){
     const seed=base+37337*(a*N+j);
     for(const [i,k] of [[a,b],[b,a]]){
-      const m=trial(i,k,seed,step,counts);
+      const m=trial(i,k,seed,step,counts,level);
       matches++;total+=m.time;reasons[m.reason]=(reasons[m.reason]||0)+1;
       m.round.forEach((n,s)=>{
         const v=stats[n];

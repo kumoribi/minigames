@@ -901,6 +901,9 @@ function panel(help=false){
   resume=!game.paused;game.paused=true;drag=null;
   $('#content').innerHTML=help?
     '<h2>晶石戦記</h2><p>左上のメニューで難易度と初期配置を選べます。8分以内に赤い本陣を破壊。時間切れは本陣の残り耐久で判定します。同点は引き分けです。</p>'+
+    '<b>COMの戦い方</b><p>28種類のデッキごとに召喚・晶石化や攻守の方針が変わります。本陣が危険なときは防衛を優先します。</p>'+
+    Battle.levels.map(l=>'<p><b>'+l.name+'</b>　'+l.tip+'</p>').join('')+
+    '<p>中級以上は、爆裂スライムの晶石に強制起動と晶石移設を重ねることがあります。移設や起動を打ち消すか、晶石を先に破壊して防ぎましょう。</p>'+
     '<b>デッキと引き直し</b><p>本陣のみ、マナ3で準備開始。手札を長押しすると絵と能力を拡大できます。「デッキ」で全117種からカード名・効果とコストで絞り込み、28枠を編集できます。40枚ちょうど、同名4枚までで対戦準備。金枠と紫枠の比率は自由です。CPUは構築済み28種からランダムに選びます。28番の「電光石火」はモンスター全員が速攻。中立エリアの左右に召喚し、「進撃」で攻めましょう。「引き直し」は最初の使用・交換・開戦より前に1回。「全選択」「全解除」や個別タップで選び、枚数を確認して確定します。選んだ分を補充した後、戻したカードを山札に混ぜます。通常の交換も別に使えます。</p><b>開戦前の布陣</b><p>前線から始めるときはデッキ外の初期戦力があります。「布陣」で青の味方を選び、光る範囲の空き位置に移せます。モンスターは下側40％、晶石は下側30％。「完了」で通常操作へ。開始するかカードを使用すると布陣は終了します。</p>'+
     '<b>① 召喚か晶石化を選ぶ</b><p>下側30％が自陣、中央40％が中立エリア、上側30％が敵陣です。手札を空き位置へドラッグするか、カードと位置を順にタップ。通常召喚と晶石化は自陣のみ。「速」印のモンスターは開戦前から金色に光る中立エリアにも直接召喚できます。敵陣へは直接召喚できません。同じカードを再タップで解除。手札を長押しすると詳細が出ます。ドラッグ中に盤外で離すと召喚・晶石化・詠唱を取り消せます。</p>'+
     '<b>② マナ上限と晶石</b><p>マナ上限は3から30秒ごとに1増え、3分30秒で最大10。↑は次の上昇までの秒数です。基本は5秒で1回復。晶石1個につき回復速度＋15％、各軍4個まで（泉を除き最大＋60％）。晶石化は無料で15秒に1回。魔力遮断中はその晶石の加速も停止。破壊されてもマナ上限と保有マナは減りません。</p>'+
@@ -923,10 +926,12 @@ function panel(help=false){
     '<h2>'+ (end?['勝利！','敗北','引き分け'][game.result]:'晶石戦記')+'</h2>'+
     (end?'<p>'+game.reason+'</p><p>本陣の耐久　自軍 '+game.players[0].base.hp+' ／ 敵軍 '+game.players[1].base.hp+'</p>':'')+
     '<label>開始時の盤面<select id="opening"><option>本陣のみ（マナ3）</option><option>前線から（晶石3個・2体）</option></select></label><br>'+
-    '<label>CPUの強さ<select id="level"><option>やさしい</option><option>ふつう</option><option>むずかしい</option></select></label>'+
+    '<label>CPUの強さ<select id="level">'+Battle.levels.map(l=>'<option>'+l.name+'</option>').join('')+'</select></label><p id="levelTip" aria-live="polite"></p>'+
     '<button id="new">新しい対戦を準備</button><a id="home" href="../index.html">ミニゲーム集へ</a>';
   if(!help){
     $('#opening').selectedIndex=+opening;$('#level').selectedIndex=level;
+    const explainLevel=()=>{$('#levelTip').textContent=Battle.levels[$('#level').selectedIndex].tip};
+    $('#level').onchange=explainLevel;explainLevel();
     $('#new').onclick=()=>{opening=!!$('#opening').selectedIndex;level=$('#level').selectedIndex;start();$('#panel').close()};
     if(art.src.startsWith('data:'))$('#home').remove();
   }
