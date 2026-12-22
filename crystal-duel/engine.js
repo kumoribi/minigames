@@ -74,7 +74,8 @@ const Battle = (() => {
   const SHADE=39,PRIEST=40;
   cards[SHADE]={id:SHADE,name:'影牙の狼',atk:1,hp:2,speed:3,cost:4,range:1,info:'潜伏・接死。攻撃準備まで隠れ、ダメージを与えた敵ユニットを破壊'};
   cards[PRIEST]={id:PRIEST,name:'暁の司祭',atk:1,hp:4,speed:2,cost:3,range:1,info:'先制・絆魂。準備0.5秒、与えた実ダメージだけ本陣を回復'};
-  const traits=['','速攻（召喚酔いなし）','警戒・到達（疲労中も足止め、飛行を迎撃）','飛行（地上部隊を通過）','再生（6秒ごとに自分も1回復）','飛行（地上部隊を通過）','貫通（余剰ダメージが後方に届く）'];
+  cards[1].haste=true;
+  const traits=['','速攻（中立にも召喚可・召喚酔いなし）','警戒・到達（疲労中も足止め、飛行を迎撃）','飛行（地上部隊を通過）','再生（6秒ごとに自分も1回復）','飛行（地上部隊を通過）','貫通（余剰ダメージが後方に届く）'];
   const crystals={0:'破壊時に自爆',1:'半径2の移動速度＋25％',2:'半径2の味方ユニットの被害を1軽減（最低1）',
     3:'半径2の敵晶石を偵察',4:'負傷した味方を治療',5:'8秒ごとに半径2の敵1体に2ダメージ',
     19:'破壊時マナ＋2',20:'30秒ごとにミニオンを生産、破壊時に分裂'};
@@ -120,7 +121,17 @@ const Battle = (() => {
   const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
   const within=(a,b,range)=>distance(a,b)<=range+EPS;
   const inside=(x,y)=>Number.isFinite(x)&&Number.isFinite(y)&&x>=0&&x<=W-1&&y>=0&&y<=H-1;
-  const home=(side,y)=>side?y<=2.5:y>=H-3.5;
+  // Coordinates are measured at unit centres. Boundary lines belong to the home zones.
+  const HOME_ROWS=3;
+  const home=(side,y)=>side?y<=HOME_ROWS-.5:y>=H-HOME_ROWS-.5;
+  const canSummonNeutral=(card,gem)=>!!card?.haste&&!card.spell&&!gem;
+  function zoneError(side,card,gem,x,y){
+    if(!inside(x,y))return '盤面の中を選択してください';
+    if(home(side,y))return '';
+    if(gem)return '晶石化は自陣のみです';
+    if(home(1-side,y))return '敵陣には召喚できません';
+    return canSummonNeutral(card,gem)?'':'中立エリアに召喚できるのは速攻持ちだけです';
+  }
   const clamp=(value,max)=>Math.min(max,Math.max(0,value));
   function toward(a,b,length){
     const d=distance(a,b);
@@ -229,7 +240,7 @@ const Battle = (() => {
       if(type==='gem'&&this.gems(s).length>=GEM_LIMIT)return null;
       if(id===MINION&&(type!=='unit'||this.minions(s).length>=MINION_LIMIT))return null;
       const hp=type==='base'?30:cards[id].hp;
-      const u={key:++this.serial,s,type,id,x,y,hp,max:hp,hidden:(id===SHADE||!!cards[id]?.stealth)&&type==='unit',known:type!=='gem',since:this.t,next:this.t,sleep:this.t+(id===1||cards[id]?.haste?0:.45),
+      const u={key:++this.serial,s,type,id,x,y,hp,max:hp,hidden:(id===SHADE||!!cards[id]?.stealth)&&type==='unit',known:type!=='gem',since:this.t,next:this.t,sleep:this.t+(cards[id]?.haste?0:.45),
         growth:0,heal:this.t,order:null,guard:false,advance:id===MINION,escort:null,windup:null,shield:0,blocks:0,muted:0};
       if(type==='gem')u.production=0;
       this.units.push(u); return u;
@@ -309,7 +320,8 @@ const Battle = (() => {
       if(this.result!==null)return '対戦は終了しました';
       if(!c||id===MINION)return 'カードを選んでください';
       if(c.spell)return '魔法は召喚・晶石化できません';
-      if(!inside(x,y)||!home(s,y))return '自陣の色付き範囲に配置できます';
+      const error=zoneError(s,c,gem,x,y);
+      if(error)return error;
       if(!this.free(x,y))return '空いている位置を選択';
       if(gem&&this.gems(s).length>=GEM_LIMIT)return '晶石は同時に4個までです';
       if(gem&&p.ready>this.t)return '晶石化まであと'+secondsLeft(p.ready-this.t)+'秒';
@@ -1168,7 +1180,7 @@ const Battle = (() => {
     cpu(s=1){
       const p=this.players[s];
       const army=this.troops(s);
-      if(army.length>=2||this.t>=25||army.some(u=>cards[u.id].haste||u.id===1||u.id===0)){
+      if(army.length>=2||this.t>=25||army.some(u=>cards[u.id].haste||u.id===0)){
         for(const u of army)if(!u.guard&&!u.order&&!u.escort)u.advance=true;
       }
       // During the opening, follow the first crystal with a unit before spending
@@ -1229,7 +1241,11 @@ const Battle = (() => {
       options.sort((a,b)=>rating(b)-rating(a));
       const choice=options[this.random()<.72?0:Math.floor(this.random()*options.length)];
       const start=Math.floor(this.random()*W);
-      for(const row of gem?[1,0,2]:[2,1,0])for(let n=0;n<W;n++){
+      // Use the near half of neutral territory first. Keep defenders at home during a raid.
+      const forward=canSummonNeutral(choice,gem)&&!defendNow&&
+        !this.units.some(v=>v.s!==s&&v.type==='unit'&&v.hp>0&&!v.hidden&&home(s,v.y));
+      const rows=gem?[1,0,2]:forward?[4,3,5,6,2,1,0]:[2,1,0];
+      for(const row of rows)for(let n=0;n<W;n++){
         const x=(n+start)%W,y=s?row:H-1-row;
         if(this.free(x,y)){this.place(s,p.hand.indexOf(choice.id),gem,x,y);return}
       }
@@ -1298,6 +1314,6 @@ const Battle = (() => {
       if(!a||!b||this.t>=MATCH_SECONDS){this.result=a===b?2:a>b?0:1;this.paused=true}
     }
   }
-  return {Game,cards,spells,flying,W,H,home,pool,presets,validDeck,MATCH_SECONDS,secondsLeft,LEAF_RANGE,GAP,HAND_LIMIT,GEM_LIMIT,MINION,MINION_LIMIT,PRODUCTION,GROW,POISON,GUST,COLLAPSE,BLACK,RED,COUNTER,TAX,BLINK,RESCUE,BIND,SHADE,PRIEST,REVIVE,RECLAIM,EXILE,RECYCLE,RAISE,MILL,SPRING};
+  return {Game,cards,spells,flying,W,H,HOME_ROWS,home,canSummonNeutral,zoneError,pool,presets,validDeck,MATCH_SECONDS,secondsLeft,LEAF_RANGE,GAP,HAND_LIMIT,GEM_LIMIT,MINION,MINION_LIMIT,PRODUCTION,GROW,POISON,GUST,COLLAPSE,BLACK,RED,COUNTER,TAX,BLINK,RESCUE,BIND,SHADE,PRIEST,REVIVE,RECLAIM,EXILE,RECYCLE,RAISE,MILL,SPRING};
 })();
 if(typeof module!=='undefined')module.exports=Battle;

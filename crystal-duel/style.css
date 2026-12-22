@@ -53,6 +53,9 @@ footer.forming #hand{opacity:.52}
 .card canvas{display:block;width:100%;height:clamp(48px,8.6dvh,104px);background:radial-gradient(ellipse at 60% 60%,var(--tint),#0a1532 82%);border-bottom:1px solid #ca994f}
 .card b{position:absolute;top:1px;left:1px;color:white;border:1px solid #ffda8a;background:#0755aa;border-radius:40%;width:22px;line-height:22px;font-size:17px;text-shadow:0 1px 2px #000}
 .card.low b{background:#772f39}
+.card.haste::after{content:"速";position:absolute;top:0;right:0;pointer-events:none;
+ color:#fff4be;background:#623818;border:1px solid #ffdc78;border-radius:0 0 0 6px;
+ font:bold clamp(10px,20cqw,13px)/1.25 system-ui;padding:0 2px;box-shadow:0 1px 3px #120c1fa6}
 .card span{display:block;font-size:clamp(9px,16cqw,15px);letter-spacing:-.05em;line-height:1.9;white-space:nowrap}
 .card small{display:flex;justify-content:space-evenly;color:white;font-size:clamp(10px,17cqw,16px);line-height:1.25}
 .card em{font-style:normal}

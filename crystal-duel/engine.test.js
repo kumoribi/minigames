@@ -211,6 +211,62 @@ test('specialized crystals: only split produces, dragon fires, silence suspends 
  play(g,22);assert.equal(g.minions(0).length,0);
  play(g,10);assert.equal(g.minions(0).length,1);
 });
+test('neutral ground is open only to the seven haste summons, before and during battle',()=>{
+ const haste=[1,43,44,45,57,74,81];
+ assert.deepEqual(cards.filter(c=>c?.haste).map(c=>c.id),haste);
+ for(const s of [0,1])for(const id of haste)for(const y of [2.5001,4.5,6.4999]){
+  const g=new Game(),p=g.players[s];
+  if(y===4.5)play(g,.1);
+  p.hand[0]=id;p.mana=6;
+  assert.equal(g.place(s,0,false,1.25,y),'',cards[id].name);
+  const u=g.at(1.25,y);
+  assert.equal(u.id,id);assert.equal(u.s,s);assert.equal(u.sleep,g.t);
+  assert.equal(p.mana,6-cards[id].cost);assert.equal(p.hand[0],null);
+  assert.equal(p.redraw,false);
+  assert.equal(g.command(u,2.25,y),'');play(g,.1);assert.ok(u.x>1.25);
+ }
+});
+test('each boundary belongs to its army, illegal drops consume no resources or preparation rights',()=>{
+ for(const s of [0,1]){
+  const own=s?2.5:6.5,enemy=s?6.5:2.5;
+  for(const [id,gem,y,msg] of [[1,false,enemy,/敵陣/],[43,false,s?9:0,/敵陣/],
+    [2,false,4.5,/速攻/],[1,true,4.5,/晶石化/],[45,true,enemy,/晶石化/],
+    [1,false,NaN,/盤面/],[1,false,-.01,/盤面/],[1,false,9.01,/盤面/]]){
+   const g=new Game(true),p=g.players[s];p.hand[0]=id;
+   const before=JSON.stringify(g);
+   assert.match(g.place(s,0,gem,0,y),msg);
+   assert.equal(JSON.stringify(g),before);
+  }
+  for(const gem of [true,false]){
+   const g=new Game(),p=g.players[s];p.hand[0]=2;p.mana=4;
+   assert.equal(g.place(s,0,gem,1,own),'');
+   assert.equal(g.at(1,own).type,gem?'gem':'unit');
+  }
+ }
+});
+test('neutral summons respect cost, occupied positions, unit limit and existing formation rules',()=>{
+ const g=new Game(true),p=g.players[0];p.hand[0]=1;
+ const wolf=g.troops(0).find(u=>u.id===1);
+ assert.ok(g.arrange(wolf,1,4));assert.equal(g.arrange(wolf,1,5.5),'');
+ assert.match(g.place(0,0,false,1,5.5),/空いて/);
+ p.mana=1;assert.match(g.place(0,0,false,4,4),/マナ/);
+ p.mana=3;
+ for(let i=0;i<7;i++)g.add(0,'unit',43,i,7);
+ assert.match(g.place(0,0,false,4,4),/9体/);
+ assert.equal(p.mana,3);assert.equal(p.hand[0],1);
+ assert.ok(g.canArrange());assert.ok(g.canRedraw(0));
+});
+test('CPU deploys haste in neutral territory but reinforces its own base during an incursion',()=>{
+ for(const s of [0,1])for(const defend of [false,true]){
+  const g=new Game(),p=g.players[s];
+  p.hand=[1,null,null,null,null,null,null];
+  if(defend)g.add(1-s,'unit',44,2,s?1:8);
+  g.cpu(s);
+  const u=g.troops(s)[0];assert.equal(u.id,1);
+  assert.equal(u.y>2.5&&u.y<6.5,!defend);
+  if(defend)assert.ok(s?u.y<=2.5:u.y>=6.5);
+ }
+});
 test('haste, wolf speed aura and flying interception',()=>{
  const g=new Game(),a=g.add(0,'unit',1,1,7),air=g.add(1,'unit',3,1,5);
  g.add(0,'gem',1,0,7);assert.ok(g.command(a,1,5));
