@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>晶石戦記 ｜ 浮島の決闘</title>
-<link rel="stylesheet" href="style.css?v=104">
+<link rel="stylesheet" href="style.css?v=105">
 <style>
 @media (min-width:490px) and (max-height:425px){
   #panel:has(#level){width:min(94vw,570px);padding:10px 14px;line-height:1.35}
@@ -34,16 +34,34 @@
 <aside id="preview" hidden></aside>
 <dialog id="gravePanel"><h2 id="graveTitle"></h2><div id="graveList"></div><div class="graveActions"><button id="leaveGrave">戦場に戻る</button><button id="useGrave" hidden>詠唱</button></div></dialog>
 <dialog id="builder" aria-label="デッキ構築">
-<div class="buildTop">
-<div class="line"><select id="slots" aria-label="保存枠"></select><button id="manage">管理</button><button id="exitDeck" aria-label="閉じる">×</button></div>
-<div id="tactic"></div><div id="summary"></div><div id="curve" aria-label="コスト別の枚数"></div>
-<div class="line searchRow"><input id="search" type="search" autocomplete="off" placeholder="カード名・効果を検索" aria-label="カード名・効果を検索"><select id="byCost" aria-label="マナで絞り込み"><option value="">全コスト</option></select><span id="matches" aria-live="polite"></span></div>
-<div id="filters" class="line"><button>全種類</button><button>モンスター</button><button>魔法</button><button>採用中</button></div>
-</div>
-<div id="catalog"></div>
-<div class="buildBottom"><div id="deckHint" role="status"></div><button id="applyDeck">このデッキで対戦準備</button></div>
+  <div class="buildTop">
+    <div class="line deckBar">
+      <select id="slots" aria-label="編集するデッキ"></select>
+      <button id="newDeck">＋新規</button><button id="manage">管理</button>
+      <button id="exitDeck" aria-label="デッキ編集を閉じる">×</button>
+    </div>
+    <div id="summary"></div>
+    <div id="tactic"></div>
+    <div id="curve" aria-label="コスト別の枚数"></div>
+  </div>
+  <div id="libraryBar">
+    <div class="line searchRow">
+      <input id="search" type="search" autocomplete="off" placeholder="カード名・効果を検索" aria-label="カード名・効果を検索">
+      <select id="byCost" aria-label="マナで絞り込み"><option value="">全コスト</option></select>
+      <button id="viewMode"></button>
+    </div>
+    <div class="line">
+      <div id="filters" class="line"><button>全種類</button><button>モンスター</button><button>魔法</button><button>採用中</button></div>
+      <span id="matches" aria-live="polite"></span>
+    </div>
+  </div>
+  <div id="catalog" aria-label="カード一覧"></div>
+  <div class="buildBottom">
+    <div id="deckHint" role="status"></div>
+    <button id="applyDeck">このデッキで対戦準備</button>
+  </div>
 </dialog>
-<dialog id="deckTools" aria-label="デッキ管理"></dialog>
+<dialog id="deckTools" aria-labelledby="toolTitle"></dialog>
 <dialog id="redrawPanel" aria-labelledby="redrawTitle">
   <h2 id="redrawTitle">手札の引き直し</h2>
   <p>戻すカードを選んでください。引き直しは1回です。</p>
@@ -55,7 +73,7 @@
   <div id="drawActions"><button id="keepHand">戻る</button><button id="confirmDraw"></button></div>
 </dialog>
 <dialog id="panel"><div id="content"></div><button id="close">閉じる</button></dialog>
-<script src="expansion.js?v=104"></script><script src="tactics.js?v=104"></script><script src="engine.js?v=104"></script><script src="../crystal-battle/effects.js?v=96"></script><script src="illustrations.js?v=104"></script><script src="decks.js?v=104"></script><script src="game.js?v=104"></script>
+<script src="expansion.js?v=105"></script><script src="tactics.js?v=105"></script><script src="engine.js?v=105"></script><script src="../crystal-battle/effects.js?v=96"></script><script src="illustrations.js?v=105"></script><script src="decks.js?v=105"></script><script src="game.js?v=105"></script>
 <script>
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && document.querySelector('script[src^="decks.js"]')) {
   navigator.serviceWorker.register('../service-worker.js', {updateViaCache:'none'})

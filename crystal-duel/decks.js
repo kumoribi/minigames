@@ -1,19 +1,69 @@
 'use strict';
-const Decks=(()=>{
-  const {pool,presets,validDeck,cards}=Battle;
-  const key='crystal-duel.decks.v1';
+const DeckBook=(()=>{
+  const {presets,validDeck}=typeof module!=='undefined'?require('./engine.js'):Battle;
+  const base=presets.length;
   const copy=d=>({name:d.name,ids:d.ids.slice()});
   const valid=(d,draft)=>typeof d?.name==='string'&&d.name.trim()&&d.name.length<=16&&validDeck(d.ids,draft);
+  // Keep the original numbered slots and the extra drafts separate on disk.
+  // A later release can add presets without reinterpreting a custom slot.
+  function restore(raw){
+    const slots=presets.map((p,i)=>valid(raw?.slots?.[i],true)?copy(raw.slots[i]):copy(p));
+    let index=Number.isInteger(raw?.index)&&slots[raw.index]?raw.index:0;
+    if(Array.isArray(raw?.custom))raw.custom.forEach((d,i)=>{
+      if(!valid(d,true))return;
+      if(i===raw.customIndex)index=slots.length;
+      slots.push(copy(d));
+    });
+    return {slots,index,active:valid(raw?.active,false)?copy(raw.active):copy(presets[0]),view:raw?.view==='list'?'list':'cards'};
+  }
+  function snapshot(book){
+    const {slots,index,active,view}=book;
+    return {slots:slots.slice(0,base),custom:slots.slice(base),index:index<base?index:0,
+      customIndex:index>=base?index-base:null,active,view};
+  }
+  function create(book,name){
+    const d={name:name.trim(),ids:[]};
+    if(!valid(d,true))return false;
+    book.index=book.slots.push(d)-1;
+    return true;
+  }
+  function remove(book){
+    if(book.index<base||!book.slots[book.index])return false;
+    book.slots.splice(book.index,1);
+    book.index=book.slots.length===base?0:Math.min(book.index,book.slots.length-1);
+    return true;
+  }
+  function adjust(d,id,delta){
+    const i=d.ids.indexOf(id);
+    if(delta===1){
+      if(!validDeck([...d.ids,id],true))return false;
+      d.ids.push(id);
+    }else if(delta===-1&&i>=0)d.ids.splice(i,1);
+    else return false;
+    return true;
+  }
+  function apply(book){
+    const d=book.slots[book.index];
+    if(!valid(d,false))return false;
+    book.active=copy(d);
+    return true;
+  }
+  return {base,copy,restore,snapshot,create,remove,adjust,apply};
+})();
+if(typeof module!=='undefined')module.exports=DeckBook;
+
+const Decks=(()=>{
+  const {pool,presets,validDeck,cards}=typeof module!=='undefined'?require('./engine.js'):Battle;
+  const key='crystal-duel.decks.v1';
+  const {base,copy}=DeckBook;
   let persistent=true,filter=0,book;
   function load(){
     let raw;
     try{raw=JSON.parse(localStorage.getItem(key))}catch{persistent=false}
-    const slots=presets.map((p,i)=>valid(raw?.slots?.[i],true)?copy(raw.slots[i]):copy(p));
-    const index=Number.isInteger(raw?.index)&&slots[raw.index]?raw.index:0;
-    return {slots,index,active:valid(raw?.active,false)?copy(raw.active):copy(presets[0])};
+    return DeckBook.restore(raw);
   }
   function save(){
-    try{localStorage.setItem(key,JSON.stringify(book));persistent=true}catch{persistent=false}
+    try{localStorage.setItem(key,JSON.stringify(DeckBook.snapshot(book)));persistent=true}catch{persistent=false}
   }
   const current=()=>book.slots[book.index];
   const count=id=>current().ids.filter(v=>v===id).length;
@@ -46,8 +96,9 @@ const Decks=(()=>{
     $('#curve').innerHTML=costs.map((v,i)=>'<div aria-label="コスト'+i+'が'+v+'枚"><b>'+v+'</b><i style="height:'+Math.round(22*v/Math.max(...costs,1))+'px"></i><small>♦'+i+'</small></div>').join('');
     $('#applyDeck').disabled=!validDeck(ids);
     $('#applyDeck').textContent=n===40?'このデッキで対戦準備':'あと '+(40-n)+' 枚で完成';
-    message(m<5?'モンスターが少なく、召喚・晶石化が難しくなります。':n===40?'− で減らし、絵か ＋ で追加 · 名前で詳細 · 自動保存':'絵か ＋ で追加 · 同名4枚まで · 自動保存');
-    $('#tactic').textContent=tactic(current())||'自由構築 · 名前で効果を確認、＋と−で枚数を変更';
+    message(n===40&&m<5?'モンスターが少なく、召喚・晶石化が難しくなります。':
+      n===40?'入れ替えは − で外してから ＋ で追加 · 自動保存':'絵・名前で拡大 · ＋／− で編集 · 同名4枚まで · 自動保存');
+    $('#tactic').textContent=tactic(current())||(n?'自由構築 · 「採用中」でデッキの中身を確認できます。':'気になるカードを拡大して、＋ で1枚目を加えましょう。');
     const query=$('#search').value.trim().normalize('NFKC').toLowerCase().split(/\s+/);
     const cost=$('#byCost').value;
     let hits=0;
@@ -65,36 +116,55 @@ const Decks=(()=>{
     $('#matches').textContent=hits+'種';
     $('#catalog').classList.toggle('noHits',hits===0);
   }
-  function selectSlot(index){
+  function selectSlot(index,persist=true){
     book.index=index;
-    $('#slots').replaceChildren(...book.slots.map((d,i)=>new Option((i+1)+' · '+d.name,i)));
-    $('#slots').selectedIndex=index;
-    $('#catalog').scrollTop=0;stats();
+    if(persist)save();
+    const groups=['基本のデッキ','オリジナル'].map(label=>Object.assign(document.createElement('optgroup'),{label}));
+    book.slots.forEach((d,i)=>groups[i<base?0:1].append(new Option((i+1)+' · '+d.name,i)));
+    $('#slots').replaceChildren(...groups.filter(g=>g.children.length));
+    $('#slots').value=String(index);
+    $('#catalog').scrollTop=0;
+    stats();
   }
   function change(id,delta){
-    const d=current(),k=count(id);
-    if(delta>0){
-      if(k>=4)return message('同じカードは4枚までです');
-      if(d.ids.length>=40)return message('40枚です。先に別のカードを減らしてください');
-      d.ids.push(id);
-    }else if(k)d.ids.splice(d.ids.indexOf(id),1);
+    if(!DeckBook.adjust(current(),id,delta))return;
     save();stats();
   }
-  function tools(title,html){
+  function tools(title,html,zoom=false){
     const box=$('#deckTools');
-    box.innerHTML='<h2>'+title+'</h2>'+html+'<button id="dismiss">戻る</button>';
+    box.classList.toggle('zoom',zoom);
+    box.innerHTML='<h2 id="toolTitle"></h2>'+html+'<button id="dismiss">戻る</button>';
+    $('#toolTitle').textContent=title;
     $('#dismiss').onclick=()=>box.close();
     repaint();box.showModal();box.scrollTop=0;
+  }
+  function newDeck(){
+    tools('オリジナルデッキを作成','<form id="createForm"><label>デッキ名（16文字まで）<input id="nameDeck" required maxlength="16" autocomplete="off"></label>'+
+      '<p>0枚から始めます。作成途中でもこのブラウザに自動保存されます。</p><button id="createDeck">作成する</button></form>');
+    const input=$('#nameDeck');
+    let n=book.slots.length-base+1;
+    while(book.slots.some(d=>d.name==='マイデッキ '+n))n++;
+    input.value='マイデッキ '+n;
+    input.focus();input.select();
+    input.oninput=()=>input.setCustomValidity(input.value.trim()?'':'デッキ名を入力してください');
+    $('#createForm').onsubmit=e=>{
+      e.preventDefault();
+      if(!DeckBook.create(book,input.value))return;
+      $('#deckTools').close();
+      $('#search').value='';$('#byCost').value='';
+      selectSlot(book.index);$('#filters').firstElementChild.click();
+    };
   }
   function manage(){
     tools('デッキ管理','<label>デッキ名<input id="nameDeck" maxlength="16"></label><button id="rename">名前を変更</button>'+
       '<label>複製先<select id="destination"></select></label><button id="duplicate">このデッキを複製</button>'+
-      '<label>構築済みデッキ<select id="preset"></select></label><button id="restore">選んだ構築済みに戻す</button><button id="clearDeck">全カードを外す</button>');
+      '<label>構築済みデッキ<select id="preset"></select></label><button id="restore">選んだ構築済みに戻す</button><button id="clearDeck">全カードを外す</button>'+
+      (book.index>=base?'<button id="deleteDeck">このデッキを削除</button>':''));
     $('#nameDeck').value=current().name;
     book.slots.forEach((d,i)=>{if(i!==book.index)$('#destination').add(new Option((i+1)+' · '+d.name,i))});
     presets.forEach((d,i)=>$('#preset').add(new Option(d.name,i)));
-    $('#preset').selectedIndex=book.index;
-    const finish=i=>{$('#deckTools').close();selectSlot(i);save();stats()};
+    $('#preset').selectedIndex=book.index<base?book.index:0;
+    const finish=i=>{$('#deckTools').close();selectSlot(i)};
     $('#rename').onclick=()=>{
       const name=$('#nameDeck').value.trim();
       if(!name){$('#nameDeck').focus();return}
@@ -107,26 +177,55 @@ const Decks=(()=>{
     $('#duplicate').onclick=()=>replace(+$('#destination').value,current());
     $('#restore').onclick=()=>replace(book.index,presets[+$('#preset').value]);
     $('#clearDeck').onclick=()=>replace(book.index,{name:current().name,ids:[]});
+    if(book.index>=base)$('#deleteDeck').onclick=()=>{
+      if(!confirm('「'+current().name+'」を削除しますか？ 対戦用のデッキは変わりません。'))return;
+      if(DeckBook.remove(book))finish(book.index);
+    };
   }
   function detail(id){
-    const c=cards[id];
-    tools(c.name,image(id,200)+'<p>♦ '+c.cost+'　'+(c.spell?'魔法 · '+c.kind+' · 詠唱'+c.seconds+'秒':'攻撃 '+c.atk+'　耐久 '+c.hp+'　速度 '+c.speed+'　射程 '+c.range)+'</p><p>'+c.info+'</p><button id="addOne">1枚追加</button>');
-    $('#addOne').disabled=count(id)>=4||current().ids.length>=40;
-    $('#addOne').onclick=()=>{change(id,1);$('#deckTools').close()};
+    const c=cards[id],[effect,crystal]=c.info.split('晶石：');
+    const metrics=c.spell?'魔法 · '+c.kind+' · 詠唱 '+c.seconds+'秒':
+      '攻撃 '+c.atk+'　耐久 '+c.hp+'　速度 '+c.speed+'　射程 '+c.range;
+    tools(c.name,'<div class="portrait '+(c.spell?'violet':'')+'">'+image(id,480)+'</div>'+
+      '<div class="rules"><b>♦ '+c.cost+'　'+metrics+'</b><p>'+effect+'</p>'+
+      (crystal?'<p class="crystal">晶石化　'+crystal+'</p>':'')+'</div>'+
+      '<div class="previewCount"><div id="previewHint" role="status"></div>'+
+      '<div class="line"><button id="removeOne" aria-label="1枚減らす">−</button><output id="copies"></output>'+
+      '<button id="addOne" aria-label="1枚増やす">＋</button></div></div>',true);
+    function update(){
+      const k=count(id),n=current().ids.length;
+      $('#removeOne').disabled=k===0;
+      $('#addOne').disabled=k>=4||n>=40;
+      $('#copies').textContent=k+' / 4 枚';
+      $('#previewHint').textContent=(!persistent?'保存不可 · ':'')+'デッキ '+n+' / 40 枚'+
+        (n===40?'　追加するには1枚外してください':k===4?'　同名は4枚までです':'');
+    }
+    $('#removeOne').onclick=()=>{change(id,-1);update()};
+    $('#addOne').onclick=()=>{change(id,1);update()};
+    update();
+  }
+  function setView(){
+    const list=book.view==='list';
+    $('#catalog').classList.toggle('list',list);
+    const button=$('#viewMode');
+    button.textContent=list?'カード':'リスト';
+    button.setAttribute('aria-label',button.textContent+'表示に切り替え');
   }
   function build(){
+    setView();
     $('#catalog').innerHTML=pool.map(id=>{
       const c=cards[id];
       return '<div class="entry '+(c.spell?'violet':'')+'" data-id="'+id+'">'+
-        '<button class="art" aria-label="'+c.name+'を追加">'+image(id)+'</button>'+
-        '<button class="detail" aria-label="'+c.name+'の詳細">'+c.name+' ›<small>♦ '+c.cost+'　'+(c.spell?c.kind:'⚔ '+c.atk+'　♥ '+c.hp+'　» '+c.speed)+'</small></button>'+
+        '<button class="art" aria-label="'+c.name+'を拡大">'+image(id,224)+'<b>'+c.cost+'</b></button>'+
+        '<button class="detail" aria-label="'+c.name+'の詳細">'+c.name+'<small><span>♦ '+c.cost+'　</span>'+
+        (c.spell?c.kind:'⚔ '+c.atk+'　♥ '+c.hp+'　» '+c.speed)+'</small></button>'+
         '<button class="minus" aria-label="'+c.name+'を減らす">−</button><output></output><button class="plus" aria-label="'+c.name+'を増やす">＋</button></div>';
     }).join('');
     $('#catalog').onclick=e=>{
-      const b=e.target.closest('button');if(!b)return;
+      const b=e.target.closest('button');if(!b||b.disabled)return;
       const id=+b.parentNode.dataset.id;
-      if(b.matches('.detail'))return detail(id);
-      change(id,b.matches('.minus')?-1:1);
+      if(b.matches('.plus,.minus'))change(id,b.matches('.minus')?-1:1);
+      else detail(id);
     };
     [...$('#filters').children].forEach((b,i)=>b.onclick=()=>{
       filter=i;
@@ -134,7 +233,7 @@ const Decks=(()=>{
       $('#catalog').scrollTop=0;stats();
     });
     $('#search').value='';$('#byCost').value='';
-    selectSlot(book.index);$('#filters').firstChild.click();
+    selectSlot(book.index,false);$('#filters').firstElementChild.click();
     repaint();$('#builder').showModal();
   }
   function redraw(){
@@ -175,14 +274,21 @@ const Decks=(()=>{
     for(let i=0;i<=6;i++)$('#byCost').add(new Option('◆ '+i,i));
     $('#search').oninput=$('#byCost').onchange=()=>{$('#catalog').scrollTop=0;stats()};
     $('#editDeck').onclick=build;
+    $('#builder').onclose=()=>{if(!$('#builder').open)$('#catalog').replaceChildren()};
     $('#redraw').onclick=redraw;
-    $('#slots').onchange=e=>{selectSlot(+e.target.value);save();stats()};
+    $('#slots').onchange=e=>selectSlot(+e.target.value);
+    $('#newDeck').onclick=newDeck;
+    $('#viewMode').onclick=()=>{
+      book.view=book.view==='list'?'cards':'list';
+      setView();$('#catalog').scrollTop=0;save();stats();
+    };
     $('#manage').onclick=manage;
     $('#exitDeck').onclick=()=>$('#builder').close();
     $('#applyDeck').onclick=()=>{
       if(!validDeck(current().ids))return;
       if((!game.canRedraw(0)||forming||opening)&&!confirm('今の配置と手札をリセットして対戦を準備しますか？'))return;
-      book.active=copy(current());save();$('#builder').close();start();
+      if(!DeckBook.apply(book))return;
+      save();$('#builder').close();start();
       note(book.active.name+' で準備しました'+(persistent?'':'（保存不可）'));
     };
   }
