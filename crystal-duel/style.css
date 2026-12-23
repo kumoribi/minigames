@@ -140,19 +140,22 @@ option{background:#142844}
 #deckTools label{display:block;margin-top:12px}
 #nameDeck{width:100%;height:44px;border:1px solid #64849b;border-radius:8px;padding:8px;font-size:16px}
 #deleteDeck{border-color:#e48c86;color:#ffcdc7}
-#deckTools.zoom[open]{display:grid;gap:9px;width:min(94vw,415px);max-height:96dvh;padding:13px;grid-template-columns:minmax(0,1fr)}
-.zoom #toolTitle{margin:0;text-align:center;line-height:1.3}
-.portrait{align-self:center;justify-self:center;border-radius:12px;width:min(100%,41dvh)}
-.rules{line-height:1.55;font-size:15px}
-.rules b{color:#afeaff;font-size:14px}
-.rules p{margin:5px 0 0}
-.rules .crystal{color:#94f5dd}
-.previewCount{text-align:center;border-top:1px solid #40536e;padding-top:5px}
-#previewHint{font-size:12px;color:#f7ddab}
-.previewCount .line{gap:12px;justify-content:center;margin-top:4px}
-.previewCount button{margin:0;font-size:20px;width:30%;padding:0}
-#copies{min-width:65px;font-size:17px}
-.zoom #dismiss{margin:0}
+#deckTools.zoom[open]{display:grid;gap:8px;width:min(94vw,490px);max-height:96dvh;padding:13px;
+ grid-template-columns:minmax(0,1fr) 25%;
+ grid-template-areas:"title title" "metrics metrics" "art art" "rules rules" "hint hint" "copies back"}
+.zoom #toolTitle{grid-area:title;margin:0;text-align:center;line-height:1.3}
+.zoom .metrics{grid-area:metrics;color:#afeaff;text-align:center;line-height:1.4}
+.portrait{grid-area:art;place-self:center;border-radius:12px;width:min(100%,50dvh,420px)}
+.rules{grid-area:rules;border-radius:9px;border:1px solid #405b78;background:#07162c;padding:9px 12px;font-size:16px;line-height:1.55}
+.rules p{margin:0;overflow-wrap:anywhere}
+.rules b{display:inline-block;color:#ffda8d;margin-right:.6em}
+.rules .crystal{margin-top:5px;color:#bdf6ed}
+.rules .crystal b{color:#6be6ce}
+#previewHint{grid-area:hint;text-align:center;font-size:12px;color:#f7ddab}
+.previewCount{grid-area:copies;gap:8px;justify-content:center}
+.previewCount button{flex:1;margin:0;font-size:20px;padding:0}
+#copies{min-width:65px;text-align:center;font-size:17px}
+.zoom #dismiss{grid-area:back;margin:0}
 #redrawPanel{padding:14px;max-height:96dvh}
 #redrawPanel[open]{display:flex;flex-direction:column;gap:8px}
 #redrawPanel :is(h2,p,button){margin:0}
@@ -193,7 +196,7 @@ option{background:#142844}
  #summary{margin:3px 0}
  .buildTop,.buildBottom,#libraryBar{padding:5px}
  #deckTools.zoom[open]{padding:9px;gap:6px}
- .rules{font-size:14px}
+ .rules{font-size:14px;padding:6px 8px}
 }
 @media(max-width:360px),(orientation:landscape) and (max-width:880px) and (max-height:560px){
  #builder :is(button,select){padding-inline:3px;font-size:12px}
@@ -206,7 +209,7 @@ option{background:#142844}
  #deckHint{font-size:11px}
  #summary{font-size:11px;gap:2px}
  #summary strong{font-size:16px}
- .rules b{font-size:12px}
+ .zoom .metrics{font-size:12px}
 }
 @media(max-height:560px){
  #tactic{display:none}
@@ -224,11 +227,8 @@ option{background:#142844}
  #catalog.list .entry{grid-template-columns:44px 1fr 44px 22px 44px;padding:3px}
  #catalog.list small{font-size:10px}
 }
-@media(min-width:740px),(orientation:landscape) and (min-width:510px){
- #deckTools.zoom[open]{width:min(95vw,805px);grid-template-columns:minmax(0,1fr) minmax(0,1fr);
-  grid-template-rows:auto 1fr auto auto;column-gap:18px}
- .portrait{grid-area:1/1/5/2;width:min(100%,85dvh)}
- .rules{align-self:center}
+@media(orientation:portrait) and (max-height:720px){
+ .portrait{width:min(100%,42dvh)}
 }
 @media(orientation:portrait) and (max-height:630px){
  #deckTools.zoom[open]{gap:4px}
@@ -236,11 +236,23 @@ option{background:#142844}
  .zoom .rules{line-height:1.4}
  .zoom #previewHint{font-size:11px}
 }
+/* In short windows the controls sit beside the art, leaving a full-width text panel below. */
+@media(orientation:landscape) and (min-width:510px) and (max-height:660px){
+ #deckTools.zoom[open]{width:min(95vw,760px);gap:6px 14px;
+  grid-template-columns:minmax(0,1fr) minmax(260px,1fr);
+  grid-template-rows:1fr auto auto auto 1fr auto;
+  grid-template-areas:"art title" "art metrics" "art hint" "art copies" "art back" "rules rules"}
+ .portrait{width:min(100%,96dvh - 125px)}
+ .zoom #toolTitle{align-self:end}
+ .zoom #dismiss{align-self:start}
+}
 @media(max-height:410px){
  .zoom #toolTitle{font-size:18px}
  .zoom .rules{font-size:13px;line-height:1.4}
  #deckTools.zoom[open]{gap:5px 10px}
  .zoom #previewHint{font-size:11px}
+ .zoom .metrics{font-size:12px}
+ .portrait{width:min(100%,96dvh - 112px)}
 }
 
 /* Duel table */
