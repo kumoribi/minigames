@@ -3,7 +3,7 @@ const {Game,cards,W,H,home,HOME_ROWS,canSummonNeutral,zoneError,MATCH_SECONDS,se
 const $=s=>document.querySelector(s),board=$('#board'),ctx=board.getContext('2d');
 const art=new Image();
 const magicArt=new Image();
-const creatures=new Image(),incantations=new Image(),poses=new Image();
+const creatures=new Image(),incantations=new Image(),poses=new Image(),unitPoses=new Image();
 function artReady(id){
   const frame=DuelArt.frames.get(id);
   const loaded=sheet=>sheet.complete&&sheet.naturalWidth>0;
@@ -551,7 +551,7 @@ function draw(){
     const passing=u.crossing&&!game.free(u.x,u.y,u);
     if(passing)ctx.globalAlpha=.68;
     const flip=track?track.flip:!!u.s&&!gem&&!base;
-    if(!DuelArt.paintActor(ctx,poses,u,game.t,reduced.matches,x,y,size*scale)){
+    if(!DuelArt.paintActor(ctx,poses,u,game.t,reduced.matches,x,y,size*scale,unitPoses)){
       const pose=CombatView.pose(u,plan);
       sprite(ctx,base?8:gem?7:id,pose.x,pose.y+size*(.08-(track?.lift||0)),
         base?cw*1.27:cw*.98*scale,ch*.84*scale,flip,!!u.s&&(gem||base));
@@ -583,6 +583,11 @@ function draw(){
   for(const u of visible){
     const {x,y}=u.screen,base=u.type==='base';
     const len=size*(u.id===MINION?.52:.76),yy=y-ch*(u.id===MINION?.37:.44);
+    // Compact just the bars on short screens. Keep labels at full size.
+    const compact=u.type==='unit'&&size<56;
+    if(compact){
+      ctx.save();ctx.translate(0,yy);ctx.scale(1,Math.max(.63,size/56));ctx.translate(0,-yy);
+    }
     ctx.fillStyle='#10142b';ctx.fillRect(x-len/2-1,yy-1,len+2,7);
     ctx.fillStyle=u.s?'#ff3449':'#009dff';ctx.fillRect(x-len/2,yy,len*u.hp/u.max,5);
     ctx.fillStyle='#ffffff70';ctx.fillRect(x-len/2,yy,len*u.hp/u.max,1.5);
@@ -593,6 +598,7 @@ function draw(){
       if(u===held)label('選択',x,y+size*.35,'#ffe578',11);
     }
     if(u.type==='unit'&&u.id!==MINION)CombatView.gauge(u,x-len/2,yy+6,len*.72,u===selected);
+    if(compact)ctx.restore();
     if(!base)label(u.hp,x+len*.39,yy+4,'white',Math.max(11,size*.23));
     if(u.hidden)label('潜',x-size*.28,y+size*.26,'#e3afff',11);
     if(u.spring)label('泉',x-size*.32,y-size*.12,'#acfff8',12);
@@ -947,7 +953,7 @@ function panel(help=false){
     '<b>⑧ 新しい能力</b><p>手札から召喚時の能力は通常召喚でのみ発動します。蘇生や晶石化では発動しません。晶石化すると「晶石」欄の能力を使います。破壊時の能力は生け贄でも発動します。手札に戻すと発動しません。盾1回の付与は既存の盾を上書きしません。</p>'+
     '<p>速攻は召喚酔いがなく中立エリアにも直接召喚できます。飛行は地上を通過、到達は飛行を迎撃。警戒は近接の疲労中も足止め。先制の準備は0.5秒。貫通は余剰ダメージが後方に届き、絆魂は与えた実ダメージで本陣を回復。潜伏は攻撃準備まで隠れ、接死は傷つけた敵ユニットを破壊。再生は6秒ごとに自己回復。偵察は半径2の敵晶石の正体を見破ります。</p>'+
     '<b>左上はコスト、下は ⚔攻撃 ♥耐久 »速度</b>'+cards.map(c=>'<p>'+c.name+'（'+(c.id===MINION?'晶石生産専用':c.id===21?'分裂専用':c.cost)+'） '+c.info+'</p>').join('')+
-    '<p>停止中も配置・指示ができます。別タブに移ると停止します。端末のモーション軽減設定でユニットの動きを抑えられます。デッキと編集中の内容はこのブラウザに自動保存します。対戦は保存されず、再読み込みでタイトルに戻ります。</p>':
+    '<p>停止中も配置・指示ができます。別タブに移ると停止します。攻撃前にユニットが身構えます。端末のモーション軽減設定で動きを抑えられます。デッキと編集中の内容はこのブラウザに自動保存します。対戦は保存されず、再読み込みでタイトルに戻ります。</p>':
     '<h2>'+ (end?['勝利！','敗北','引き分け'][game.result]:fromTitle?'対戦準備':'晶石戦記')+'</h2>'+
     (end?'<p>'+game.reason+'</p><p>本陣の耐久　自軍 '+game.players[0].base.hp+' ／ 敵軍 '+game.players[1].base.hp+'</p>':'')+
     '<label>開始時の盤面<select id="opening"><option>本陣のみ（マナ3）</option><option>前線から（晶石3個・2体）</option></select></label><br>'+
@@ -997,10 +1003,13 @@ function frame(ts){
 }
 Decks.bind(collection);
 reduced.addEventListener('change',()=>{dirty=true});
-for(const sheet of [creatures,incantations,magicArt,art,poses]){
+for(const sheet of [creatures,incantations,magicArt,art]){
   sheet.onload=()=>{handKey='';dirty=true;if(game)sync();Decks.repaint()};
 }
+// Battle-only sheets never require repainting a deck or a hand.
+poses.onload=unitPoses.onload=()=>{dirty=true};
 poses.src='poses.webp';
+unitPoses.src='unit-poses.webp';
 creatures.src='creatures.webp';
 incantations.src='incantations.webp';
 magicArt.src='../crystal-battle/spells.webp';

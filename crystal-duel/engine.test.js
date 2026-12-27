@@ -584,10 +584,82 @@ test('wingbeats, idle poses and motion reduction are independent of the rules',(
   assert.deepEqual(u,before);
  }
 });
+test('all battlefield characters have distinct animation cells, including both tokens',()=>{
+ const actors=cards.filter(c=>c&&!c.spell),used=new Set();
+ const sheet={complete:true,naturalWidth:640,naturalHeight:1024};
+ const more={complete:true,naturalWidth:2016,naturalHeight:1792};
+ assert.equal(actors.length,52);
+ for(const {id,name} of actors){
+  const g=new Game(),u=g.add(0,'unit',id,4,6);
+  const c={save(){},translate(){},scale(){},restore(){},drawImage(image,x,y,w,h){
+    assert.ok(x>=0&&y>=0&&x+w<=image.naturalWidth&&y+h<=image.naturalHeight,name);
+    const cell=[image===sheet,x,y].join('/');
+    assert.ok(!used.has(cell),name);
+    used.add(cell);
+  }};
+  assert.ok(art.paintActor(c,sheet,u,g.t,true,0,0,40,more),name);
+  assert.equal(art.paintActor(c,sheet,{...u,type:'gem'},g.t,false,0,0,40,more),false);
+  if([1,2,4,5].includes(id))continue;
+  assert.equal(art.paintActor(c,sheet,u,g.t,false,0,0,40,{complete:false}),false);
+  const frames=new Set();
+  for(let i=1;i<=90;i++){
+   u.x-=.015;
+   const before={...u},pose=art.actorPose(u,i/40,false);
+   assert.ok(pose.flip&&pose.walk,name);
+   frames.add(pose.frame);
+   assert.deepEqual(u,before);
+  }
+  for(const n of [1,2,3])assert.ok(frames.has(n),name);
+  const last={...art.actorPose(u,2.25,false)};
+  assert.deepEqual(art.actorPose(u,2.25,false),last);
+  const reduced=art.actorPose(u,2.3,true);
+  assert.equal(reduced.frame,0);assert.equal(reduced.lift,0);
+  u.x+=1;
+  assert.ok(!art.actorPose(u,2.4,false).walk);
+  u.bound=3;
+  assert.equal(art.actorPose(u,2.5,false).frame,0);
+ }
+ assert.equal(used.size,52);
+});
+test('new units telegraph attacks and commit on real strikes, including pre-blast and first strike',()=>{
+ for(const {id,name} of cards.filter(c=>c&&!c.spell&&![1,2,4,5].includes(c.id))){
+  const g=new Game(),u=g.add(0,'unit',id,3,6),v=g.add(1,'unit',2,2,6);
+  g.resolve([u]);
+  assert.equal(u.windup,v,name);
+  const ready=art.actorPose(u,u.next*.6,false);
+  assert.equal(ready.frame,4,name);
+  assert.ok(ready.flip&&ready.dx>0,name);
+  assert.equal(art.actorPose(u,u.next*.6,true).frame,0);
+  if(id===0)assert.equal(art.actorPose(u,u.next*.94,false).frame,5);
+  g.t=u.next;g.resolve([u]);
+  const strike=g.events.find(e=>e.type==='strike'&&e.from.key===u.key);
+  assert.ok(strike,name);
+  if(id===0){
+   assert.equal(u.hp,0);assert.ok(g.events.some(e=>e.type==='blast'));continue;
+  }
+  art.cue(g.units,strike,g.t);
+  const impact=art.actorPose(u,g.t,false);
+  assert.ok(impact.flip&&impact.dx<0,name);
+  assert.equal(impact.frame,5,name);
+  assert.equal(art.actorPose(u,g.t,true).frame,0);
+  assert.ok(art.actorPose(u,g.t+.3,false).frame<4,name);
+ }
+});
+test('a miss does not leave an archer in the firing pose',()=>{
+ const g=new Game(),u=g.add(0,'unit',50,3,6),v=g.add(1,'unit',2,3,4);
+ g.resolve([u]);assert.equal(art.actorPose(u,u.next*.7,false).frame,4);
+ v.y=2;g.t=u.next;g.resolve([u]);
+ assert.ok(!g.events.some(e=>e.type==='strike'));
+ assert.ok(art.actorPose(u,g.t,false).frame<4);
+});
 test('all scripts and style sheets are in the offline cache',()=>{
  const fs=require('node:fs'),path=require('node:path');
  const worker=fs.readFileSync(path.join(__dirname,'../service-worker.js'),'utf8');
  const html=fs.readFileSync(path.join(__dirname,'index.html'),'utf8');
+ for(const name of ['poses','unit-poses']){
+  assert.ok(worker.includes("'./crystal-duel/"+name+".webp'"));
+  assert.ok(fs.existsSync(path.join(__dirname,name+'.webp')));
+ }
  for(const [,asset] of html.matchAll(/(?:href|src)="([^"]+\.(?:css|js)\?v=\d+)"/g)){
   const key=path.posix.normalize('crystal-duel/'+asset);
   assert.ok(worker.includes("'./"+key+"'"),key);

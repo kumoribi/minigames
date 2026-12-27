@@ -99,6 +99,55 @@ const DuelArt=(()=>{
   // The pose sheet has two rows for each actor: five rest/action poses and five
   // locomotion poses. Use the battle clock so pausing freezes the current cel.
   const poseRows=new Map([[1,0],[2,2],[5,4],[4,6]]);
+  // The second sheet is 18 × 16 cells. Each group of six cells represents
+  // rest, three strides, preparation and impact. Three characters share a row.
+  const sizes={21:.76,22:.74,43:1,57:1,59:1.12,65:1.12,75:1.12};
+  const styles={
+    bounce:{stride:.42,reach:.15,arc:.082},
+    bird:{stride:.52,reach:.11,beat:1.12},
+    dragon:{stride:.65,reach:.09,beat:.74},
+    heavy:{stride:.26,reach:.13,arc:.022},
+    run:{stride:.54,reach:.175,arc:.061},
+    float:{stride:.50,reach:.09},
+    bow:{stride:.39,reach:.038,arc:.03},
+    walk:{stride:.38,reach:.124,arc:.034},
+    cast:{stride:.36,reach:.065,arc:.018},
+    snake:{stride:.56,reach:.18}
+  };
+  const roster=new Map([
+    [0,'bounce'],[3,'bird'],[6,'heavy'],[19,'bounce'],[39,'run'],[40,'float'],
+    [20,'bounce'],[43,'bounce'],[44,'run'],[45,'bird'],[22,'float'],[48,'bow'],
+    [46,'bird'],[49,'heavy'],[50,'bow'],[52,'heavy'],[53,'float'],[55,'run'],
+    [47,'dragon'],[51,'walk'],[54,'cast'],[57,'run'],[58,'bounce'],[59,'heavy'],
+    [56,'dragon'],[60,'float'],[62,'walk'],[63,'bird'],[64,'bounce'],[65,'heavy'],
+    [61,'dragon'],[66,'float'],[67,'run'],[68,'cast'],[69,'bird'],[70,'heavy'],
+    [21,'bounce'],[71,'float'],[72,'walk'],[73,'snake'],[74,'run'],[75,'heavy'],
+    [76,'dragon'],[77,'cast'],[78,'float'],[79,'cast'],[80,'run'],[81,'bird']
+  ].map(([id,style],i)=>[id,{start:i*6,style,...styles[style]}]));
+  const gait=[1,2,3,2],bound=[0,1,2,3],drift=[0,1,0,3];
+  function locomotion(a,profile,cycle){
+    const {beat,arc,style}=profile;
+    if(beat){
+      const phase=cycle*beat+a.wing;
+      a.frame=gait[Math.floor(phase*4)%4];
+      a.lift=.045*Math.sin(phase*2*Math.PI-.8);
+    }else if(style==='float'){
+      const phase=cycle*.68;
+      a.frame=a.walk?gait[Math.floor(a.step*4)]:drift[Math.floor(phase*4)%4];
+      a.lift=.041*Math.sin(phase*2*Math.PI);
+    }else if(a.walk){
+      const spring=style==='bounce'||style==='run';
+      a.frame=(spring?bound:gait)[Math.floor(a.step*4)];
+      if(style==='snake')a.dx=(a.flip?-1:1)*.032*Math.cos(a.step*2*Math.PI);
+      else a.lift=arc*Math.sin(a.step*Math.PI*(spring?1:2))**2;
+    }else{
+      // Resting weight shifts never advance the stride or move a blocked unit.
+      if(style==='snake')a.frame=cycle%3.6<.75?2:0;
+      else if(style==='bounce')a.frame=cycle%3.4<.32?1:0;
+      else if(style==='cast')a.frame=cycle%4.5<.9?2:0;
+      else a.lift=.009*Math.sin(cycle*3.2);
+    }
+  }
   const actors=new WeakMap();
   const wingBeat=[5,6,7,8,7,9],hover=[1,6,7,8,7,9];
   function actor(u){
@@ -112,7 +161,7 @@ const DuelArt=(()=>{
   function cue(units,e,t){
     // A heal from a crystal or passive regeneration is not a fairy cast.
     const hit=e.type==='hit',source=hit?e:e.from;
-    if(source?.kind!=='unit'||!poseRows.has(source.id))return;
+    if(source?.kind!=='unit'||(!poseRows.has(source.id)&&!roster.has(source.id)))return;
     const heal=e.type==='heal'&&source.id===4;
     if(!hit&&!heal&&e.type!=='strike')return;
     const u=units.find(v=>v.key===source.key);
@@ -127,7 +176,8 @@ const DuelArt=(()=>{
     return a.flip;
   }
   function actorPose(u,t,reduced){
-    if(u.type!=='unit'||!poseRows.has(u.id))return null;
+    const profile=roster.get(u.id);
+    if(u.type!=='unit'||(!profile&&!poseRows.has(u.id)))return null;
     const a=actor(u),dx=u.x-a.x,dy=u.y-a.y,dist=Math.hypot(dx,dy);
     const elapsed=t-a.t,first=a.t<0;
     a.x=u.x;a.y=u.y;a.t=t;
@@ -135,7 +185,9 @@ const DuelArt=(()=>{
       a.walk=!first&&elapsed>0&&dist>1e-6&&dist<.3&&!u.windup&&!(u.bound>t);
       if(a.walk){
         if(u.id===5)a.wing=(a.wing+elapsed*.98)%1;
-        a.step=(a.step+dist/(u.id===2 ? .24 : .43))%1;
+        else if(profile?.beat)a.wing=(a.wing+elapsed*.68)%1;
+        const stride=profile?.stride??(u.id===2 ? .24 : .43);
+        a.step=(a.step+dist/stride)%1;
         if(Math.abs(dx)>.12*dist)a.flip=dx<0;
       }else if(dist>=.3||dist>0&&elapsed===0)a.step=0;
     }
@@ -148,10 +200,16 @@ const DuelArt=(()=>{
         a.frame=age<.035?2:age<.19?3:4;
         a.lift=.066*Math.sin(Math.PI*age/.29);
       }else{
-        const strength=u.id===1 ? .18 : u.id===2 ? .12 : .08;
+        const strength=profile?.reach??(u.id===1 ? .18 : u.id===2 ? .12 : .08);
         const reach=strength*(1-Math.max(0,age-.04)/.15)**2;
         a.dx=reach*a.ax;a.dy=reach*a.ay;
-        a.frame=leaf?5:age<(air ? .13 : .058)?3:4;
+        if(profile){
+          // Keep contact readable, then settle without replaying the windup.
+          const heavy=profile.style==='heavy';
+          a.frame=age<(heavy ? .157 : .126)?5:0;
+          if(heavy)a.dy+=reach*.27;
+          if(profile.style==='bounce'||profile.style==='run')a.lift=reach*.27;
+        }else a.frame=leaf?5:age<(air ? .13 : .058)?3:4;
         if(u.id===2&&a.frame===4)a.dy+=.038;
       }
     }else if(u.windup){
@@ -160,7 +218,12 @@ const DuelArt=(()=>{
       if(Math.abs(vx)>.08)a.flip=vx<0;
       const pull=-.066*Math.sin(wind*Math.PI);
       a.dx=pull*vx/d;a.dy=pull*vy/d;
-      a.frame=leaf?0:wind<.38?0:u.id===1&&wind>.85?3:2;
+      if(profile){
+        // The bomb disappears on contact. Show its last cel before detonation.
+        a.frame=wind<.29?0:u.id===0&&wind>.82?5:4;
+      }else a.frame=leaf?0:wind<.38?0:u.id===1&&wind>.85?3:2;
+    }else if(profile){
+      locomotion(a,profile,cycle);
     }else if(air){
       const phase=cycle*1.03+a.wing,beat=a.walk?wingBeat:hover;
       a.frame=beat[Math.floor(phase*beat.length)%beat.length];
@@ -177,15 +240,26 @@ const DuelArt=(()=>{
     if(recoil<.11)a.dx+=(u.s?1:-1)*.06*Math.sin(recoil*58)*(1-recoil/.11);
     return a;
   }
-  function paintActor(c,sheet,u,t,reduced,x,y,size){
-    if(!sheet.complete||!sheet.naturalWidth)return false;
+  function paintActor(c,sheet,u,t,reduced,x,y,size,unitPoses){
+    if(u.type!=='unit')return false;
+    const profile=roster.get(u.id);
+    if(profile)sheet=unitPoses;
+    if(!sheet?.complete||!sheet.naturalWidth)return false;
     const a=actorPose(u,t,reduced);
     if(!a)return false;
-    const col=a.frame%5,row=poseRows.get(u.id)+Math.floor(a.frame/5);
-    const side=size*(u.id===4?1.08:1.1);
-    c.save();c.translate(x+size*a.dx,y+size*(a.dy-a.lift));
+    const cell=profile?112:128;
+    const index=profile?profile.start+a.frame:poseRows.get(u.id)*5+a.frame;
+    const columns=profile?18:5;
+    const col=index%columns,row=Math.floor(index/columns);
+    const side=size*(sizes[u.id]??(profile?1.04:u.id===4?1.08:1.1));
+    // Reserve space at the top for HP and the attack clock. Keep the logical
+    // anchor and selection ring fixed even for tall hats, wings and weapons.
+    const baseline=profile?Math.min(6,size*.10):0;
+    c.save();c.translate(x+size*a.dx,y+baseline+size*(a.dy-a.lift));
     if(a.flip)c.scale(-1,1);
-    c.drawImage(sheet,col*128,row*128,128,128,-side/2,-side/2,side,side);
+    // Team colour belongs to the minion's owner, regardless of facing.
+    if(u.id===22&&u.s)c.filter='hue-rotate(155deg)';
+    c.drawImage(sheet,col*cell,row*cell,cell,cell,-side/2,-side/2,side,side);
     c.restore();
     return true;
   }
