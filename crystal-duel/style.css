@@ -149,7 +149,7 @@ option{background:#142844}
 .rules{grid-area:rules;border-radius:9px;border:1px solid #405b78;background:#07162c;padding:9px 12px;font-size:16px;line-height:1.55}
 .rules p{margin:0;overflow-wrap:anywhere}
 .rules b{display:inline-block;color:#ffda8d;margin-right:.6em}
-.rules .crystal{margin-top:5px;color:#bdf6ed}
+.rules .crystal{margin-top:5px;color:#bdf6ed;text-wrap:balance}
 .rules .crystal b{color:#6be6ce}
 #previewHint{grid-area:hint;text-align:center;font-size:12px;color:#f7ddab}
 .previewCount{grid-area:copies;gap:8px;justify-content:center}
@@ -255,6 +255,41 @@ option{background:#142844}
  .portrait{width:min(100%,96dvh - 112px)}
 }
 
+/* The card text stays above its glossary, in both the deck and the hand. */
+.keyTerms{display:grid;gap:6px;margin:8px 0 0;padding-top:8px;border-top:1px solid #385575;
+ font-size:14px;line-height:1.45;text-align:left}
+.keyTerms>div{display:flex;align-items:flex-start;gap:8px}
+.keyTerms dt{flex:none;min-width:3.4em;text-align:center;background:#173651;color:#a8e9ff;
+ border:1px solid #396487;border-radius:5px;font-size:.93em;line-height:1.5;padding:0 .45em}
+.keyTerms dd span{display:inline-block}
+.keyTerms dd small{display:block;margin-top:3px;font-size:13px;color:#b5cce1}
+.rules .keyTerms dd:not(:has(span)){text-wrap:balance}
+.keyTerms dd{margin:0;font-weight:500;color:#e3edf9;overflow-wrap:anywhere}
+.glossary{background:#091933;border:1px solid #416686;border-radius:9px;margin:0 0 14px}
+.glossary summary{cursor:pointer;min-height:44px;padding:10px 12px;color:#aeecff}
+.glossary h3{color:#ffdb90;font-size:15px;margin:0 12px}
+.glossary .keyTerms{margin:5px 12px 14px;gap:10px;line-height:1.6}
+.glossary dt{min-width:4.9em}
+@media(max-height:720px),(max-width:360px){
+ .keyTerms{font-size:13px;line-height:1.35;gap:4px;margin-top:5px;padding-top:5px}
+ .keyTerms>div{gap:6px}
+}
+@media(orientation:portrait) and (max-height:630px){
+ .zoom:has(.keyTerms) .portrait{width:min(100%,32dvh)}
+ .zoom:has(.keyTerms>div:nth-child(3)) .portrait{width:min(100%,29dvh)}
+}
+@media(orientation:landscape) and (min-width:510px) and (max-height:660px){
+ .zoom:has(.keyTerms) .portrait{width:min(100%,96dvh - 145px)}
+ .zoom .keyTerms{grid-template-columns:repeat(auto-fit,minmax(min(100%,214px),1fr));column-gap:12px}
+}
+
+@media(orientation:landscape) and (min-width:510px) and (max-height:360px){
+ #deckTools.zoom[open]:has(.keyTerms){padding:6px 9px;row-gap:3px}
+ .zoom:has(.keyTerms) .portrait{width:min(100%,96dvh - 142px)}
+ .zoom .keyTerms:has(>div:nth-child(3)){grid-template-columns:repeat(3,minmax(0,1fr));column-gap:6px}
+ .zoom .keyTerms dt{min-width:0;padding:0 .3em}
+}
+
 /* Duel table */
 body{background:radial-gradient(ellipse at 50% 25%,#254053,#080e1c 76%)}
 main{width:min(100vw,68dvh,650px);background:#0a1626;isolation:isolate}
@@ -270,13 +305,23 @@ time{font-size:18px;letter-spacing:.06em}
 #graveList canvas{width:52px;height:52px;border:1px solid #d9ad6e;border-radius:6px;background:#182844}
 #graveList small{display:block;color:#bdcfe4;font-weight:500}
 #leaveGrave{position:sticky;bottom:0}
-#preview{position:fixed;z-index:4;pointer-events:none;left:50%;top:44%;transform:translate(-50%,-50%);width:230px;padding:16px;background:linear-gradient(145deg,#1d3653,#070f20);box-shadow:0 12px 45px #000a;border:2px solid #efca83;border-radius:14px;text-align:center;line-height:1.5}
-#preview canvas{display:block;margin:0 auto 8px;width:min(158px,26dvh);height:auto;border-radius:10px;background:radial-gradient(#496686,#111f37 80%)}
-@media(max-height:480px){
- #preview{top:50%;padding:8px;font-size:12px;line-height:1.35}
- #preview canvas{width:min(110px,28dvh);margin-bottom:5px}
+#preview{position:fixed;z-index:4;pointer-events:none;left:50%;top:44%;transform:translate(-50%,-50%);width:min(94vw,360px);padding:12px;background:linear-gradient(145deg,#1d3653,#070f20);box-shadow:0 12px 45px #000a;border:2px solid #efca83;border-radius:14px;text-align:center;line-height:1.5}
+#preview canvas{display:block;margin:0 auto 8px;width:min(158px,25dvh);height:auto;border-radius:10px;background:radial-gradient(#496686,#111f37 80%)}
+.peekHead p{display:flex;flex-wrap:wrap;justify-content:center;column-gap:10px;margin:3px 0 0;color:#89dfec;font-size:12px}
+#preview .rules{margin-top:8px;text-align:left;font-size:14px;padding:7px 9px}
+.peekHead p span{white-space:nowrap}
+@media(max-height:630px){
+ #preview{top:46%;padding:8px;line-height:1.35}
+ #preview canvas{width:min(110px,19dvh);margin-bottom:5px}
+ #preview .rules{font-size:13px;line-height:1.4}
 }
-#preview p{margin:4px 0;color:#89dfec;font-size:12px}
+@media(max-height:480px){
+ #preview{top:50%}
+ .peekHead{display:flex;align-items:center;justify-content:center;gap:7px}
+ #preview canvas{width:min(92px,21dvh);margin:0}
+ #preview .rules{margin-top:5px;padding:5px 6px}
+ #preview .keyTerms{font-size:12px}
+}
 footer{padding:4px 5px 0;background:linear-gradient(160deg,#18344d,#0d192b 60%,#162638)}
 #hand{gap:2px;padding:5px 0 2px}
 .card{transform:translateY(var(--rise,0px)) rotate(var(--tilt,0deg));border-radius:6px;border-width:1px;box-shadow:0 2px 3px #040815}

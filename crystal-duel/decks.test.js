@@ -1,7 +1,8 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {presets,pool}=require('./engine.js');
+const {presets,pool,cards,Game,flying}=require('./engine.js');
+const Guide=require('./keywords.js');
 const Book=require('./decks.js');
 const roundTrip=book=>Book.restore(JSON.parse(JSON.stringify(Book.snapshot(book))));
 
@@ -73,4 +74,35 @@ test('不正な追加枠だけ除外し、残る追加枠の選択をずらさ�
   assert.equal(book.index,Book.base);
   assert.equal(book.view,'cards');
   assert.deepEqual(book.active,Book.copy(presets[0]));
+});
+
+test('飛行を迎撃できる地上部隊と、実際に飛ぶ部隊の説明を区別する',()=>{
+  for(const id of pool.filter(id=>!cards[id].spell)){
+    const g=new Game(),u=g.add(0,'unit',id,3,6),bird=g.add(1,'unit',3,3,5);
+    const terms=Guide.forCard(cards[id]);
+    assert.equal(terms.includes('air'),flying(u),cards[id].name);
+    assert.equal(terms.includes('air')||terms.includes('reach'),g.command(u,bird.x,bird.y)==='',cards[id].name);
+    assert.equal(terms.includes('haste'),u.sleep===g.t,cards[id].name);
+  }
+  assert.deepEqual(Guide.forCard(cards[2]),['watch','reach']);
+  assert.deepEqual(Guide.forCard(cards[104]),['reach']);
+  assert.deepEqual(Guide.forCard(cards[105]),['link']);
+});
+test('常時の偵察と発動時だけの偵察を区別し、同じ用語を繰り返さない',()=>{
+  for(const id of [3,46]){
+    assert.ok(Guide.forCard(cards[id]).includes('scout'));
+    assert.ok(!Guide.forCard(cards[id]).includes('recon'));
+  }
+  for(const id of [43,62,72,110]){
+    assert.ok(Guide.forCard(cards[id]).includes('recon'));
+    assert.ok(!Guide.forCard(cards[id]).includes('scout'));
+  }
+  for(const id of pool){
+    const card=cards[id],terms=Guide.forCard(card);
+    assert.equal(terms.length,new Set(terms).size,card.name);
+    assert.doesNotMatch(Guide.rules(card),/undefined|null/);
+  }
+  assert.deepEqual(Guide.forCard(cards[76]),['air','bind']);
+  assert.deepEqual(Guide.forCard(cards[103]),['tired','sleep','bind']);
+  assert.deepEqual(Guide.forCard(cards[0]),[]);
 });

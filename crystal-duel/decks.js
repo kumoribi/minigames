@@ -183,13 +183,12 @@ const Decks=(()=>{
     };
   }
   function detail(id){
-    const c=cards[id],[effect,crystal]=c.info.split('晶石：');
+    const c=cards[id];
     const metrics=c.spell?'魔法 · '+c.kind+' · 詠唱 '+c.seconds+'秒':
       '攻撃 '+c.atk+'　耐久 '+c.hp+'　速度 '+c.speed+'　射程 '+c.range;
     tools(c.name,'<div class="metrics">♦ '+c.cost+'　'+metrics+'</div>'+
       '<div class="portrait '+(c.spell?'violet':'')+'">'+image(id,480)+'</div>'+
-      '<div class="rules"><p><b>効果</b>'+effect+'</p>'+
-      (crystal?'<p class="crystal"><b>晶石化</b>'+crystal+'</p>':'')+'</div>'+
+      CardGuide.rules(c)+
       '<div id="previewHint" role="status"></div>'+
       '<div class="line previewCount"><button id="removeOne" aria-label="1枚減らす">−</button><output id="copies"></output>'+
       '<button id="addOne" aria-label="1枚増やす">＋</button></div>',true);
