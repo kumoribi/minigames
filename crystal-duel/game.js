@@ -205,6 +205,7 @@ function meadow(){
 }
 const ground=meadow();
 function resize(){
+  if(!game)return;
   const d=Math.max(2,Math.min(devicePixelRatio,2.5));w=board.clientWidth;h=board.clientHeight;
   board.width=Math.round(w*d);board.height=Math.round(h*d);ctx.setTransform(d,0,0,d,0,0);
   cw=w/W;ch=h/H;size=Math.min(cw,ch);stamp='';dirty=true;
@@ -262,12 +263,19 @@ function cardProblem(c){
 }
 const collection=Decks.load();
 function start(){
+  const fromTitle=!game;
   dashboard.key='';
   forming=false;held=null;
   game=new Game(opening,level,Date.now(),collection.active.ids);
   $('#editDeck').title=collection.active.name;
   $('#editDeck').setAttribute('aria-label','デッキ編集 · '+collection.active.name);
   pick=-1;selected=drag=null;mode=false;fx=[];until=0;acc=0;
+  if(fromTitle){
+    $('#titleScreen').hidden=true;
+    $('main').hidden=false;
+    resize();last=performance.now();
+    frameId=requestAnimationFrame(frame);
+  }
   aim=source=null;resume=false;stamp='';handKey='';dirty=true;sync();
 }
 function dashboard(c){
@@ -758,7 +766,7 @@ function tap(e){
   sync();
 }
 document.addEventListener('pointerdown',e=>{
-  if(!e.isPrimary||e.button!==0||document.querySelector('dialog[open]'))return;
+  if(!game||!e.isPrimary||e.button!==0||document.querySelector('dialog[open]'))return;
   const b=e.target.closest('.card');
   if(!b&&e.target!==board)return;
   const unit=b?null:hit(e);
@@ -895,12 +903,25 @@ function inspectGrave(s){
 $('#myGrave').onclick=()=>inspectGrave(0);
 $('#theirGrave').onclick=()=>inspectGrave(1);
 $('#leaveGrave').onclick=()=>$('#gravePanel').close();
+function showTitle(){
+  cancelAnimationFrame(frameId);
+  game=null;resume=false;drag=null;fx=[];
+  $('#preview').hidden=true;
+  $('main').hidden=true;
+  $('#titleScreen').hidden=false;
+  $('#titleDeck').textContent=collection.active.name;
+}
+$('#prepare').onclick=()=>panel();
+$('#titleEdit').onclick=Decks.build;
+$('#titleHelp').onclick=()=>panel(true);
 function panel(help=false){
   $('#gravePanel').close();
-  const end=game.result!==null;
-  resume=!game.paused;game.paused=true;drag=null;
+  const fromTitle=!game,end=!fromTitle&&game.result!==null;
+  resume=!fromTitle&&!game.paused;
+  if(game)game.paused=true;
+  drag=null;
   $('#content').innerHTML=help?
-    '<h2>晶石戦記</h2><p>左上のメニューで難易度と初期配置を選べます。8分以内に赤い本陣を破壊。時間切れは本陣の残り耐久で判定します。同点は引き分けです。</p>'+
+    '<h2>晶石戦記</h2><p>タイトルの「対戦準備」でCPUの強さと初期配置を選び、盤面へ進みます。「開始」までは時間が進みません。左上のメニューからタイトルへ戻れます。8分以内に赤い本陣を破壊。時間切れは本陣の残り耐久で判定します。同点は引き分けです。</p>'+
     '<b>COMの戦い方</b><p>28種類のデッキごとに召喚・晶石化や攻守の方針が変わります。本陣が危険なときは防衛を優先します。</p>'+
     Battle.levels.map(l=>'<p><b>'+l.name+'</b>　'+l.tip+'</p>').join('')+
     '<p>中級以上は、爆裂スライムの晶石に強制起動と晶石移設を重ねることがあります。移設や起動を打ち消すか、晶石を先に破壊して防ぎましょう。</p>'+
@@ -922,29 +943,33 @@ function panel(help=false){
     '<b>⑧ 新しい能力</b><p>手札から召喚時の能力は通常召喚でのみ発動します。蘇生や晶石化では発動しません。晶石化すると「晶石」欄の能力を使います。破壊時の能力は生け贄でも発動します。手札に戻すと発動しません。盾1回の付与は既存の盾を上書きしません。</p>'+
     '<p>速攻は召喚酔いがなく中立エリアにも直接召喚できます。飛行は地上を通過、到達は飛行を迎撃。警戒は近接の疲労中も足止め。先制の準備は0.5秒。貫通は余剰ダメージが後方に届き、絆魂は与えた実ダメージで本陣を回復。潜伏は攻撃準備まで隠れ、接死は傷つけた敵ユニットを破壊。再生は6秒ごとに自己回復。偵察は半径2の敵晶石の正体を見破ります。</p>'+
     '<b>左上はコスト、下は ⚔攻撃 ♥耐久 »速度</b>'+cards.map(c=>'<p>'+c.name+'（'+(c.id===MINION?'晶石生産専用':c.id===21?'分裂専用':c.cost)+'） '+c.info+'</p>').join('')+
-    '<p>停止中も配置・指示ができます。別タブに移ると停止します。デッキと編集中の内容はこのブラウザに自動保存します。対戦は保存されず、再読み込みで本陣から準備し直します。</p>':
-    '<h2>'+ (end?['勝利！','敗北','引き分け'][game.result]:'晶石戦記')+'</h2>'+
+    '<p>停止中も配置・指示ができます。別タブに移ると停止します。デッキと編集中の内容はこのブラウザに自動保存します。対戦は保存されず、再読み込みでタイトルに戻ります。</p>':
+    '<h2>'+ (end?['勝利！','敗北','引き分け'][game.result]:fromTitle?'対戦準備':'晶石戦記')+'</h2>'+
     (end?'<p>'+game.reason+'</p><p>本陣の耐久　自軍 '+game.players[0].base.hp+' ／ 敵軍 '+game.players[1].base.hp+'</p>':'')+
     '<label>開始時の盤面<select id="opening"><option>本陣のみ（マナ3）</option><option>前線から（晶石3個・2体）</option></select></label><br>'+
     '<label>CPUの強さ<select id="level">'+Battle.levels.map(l=>'<option>'+l.name+'</option>').join('')+'</select></label><p id="levelTip" aria-live="polite"></p>'+
-    '<button id="new">新しい対戦を準備</button><a id="home" href="../index.html">ミニゲーム集へ</a>';
+    '<button id="new">'+(fromTitle?'盤面へ進む':'新しい対戦を準備')+'</button>'+
+    (fromTitle?'':'<button id="toTitle">タイトルへ戻る</button>');
   if(!help){
     $('#opening').selectedIndex=+opening;$('#level').selectedIndex=level;
     const explainLevel=()=>{$('#levelTip').textContent=Battle.levels[$('#level').selectedIndex].tip};
     $('#level').onchange=explainLevel;explainLevel();
     $('#new').onclick=()=>{opening=!!$('#opening').selectedIndex;level=$('#level').selectedIndex;start();$('#panel').close()};
-    if(art.src.startsWith('data:'))$('#home').remove();
+    if(!fromTitle)$('#toTitle').onclick=()=>{
+      if(!end&&!confirm('現在の対戦を終了し、タイトルに戻りますか？ 盤面と手札は保存されません。'))return;
+      $('#panel').close();showTitle();$('#prepare').focus();
+    };
   }
-  $('#close').textContent=end?'盤面を見る':'閉じる';
-  $('#panel').showModal();$('#panel').scrollTop=0;
+  $('#close').textContent=fromTitle?'タイトルへ戻る':end?'盤面を見る':'閉じる';
+  $('#panel').showModal();$('#panel').scrollTop=0;$('#content').scrollTop=0;
 }
 $('#close').onclick=()=>$('#panel').close();
-$('#panel').onclose=()=>{if(resume&&!document.hidden)game.paused=false;resume=false};
+$('#panel').onclose=()=>{if(game&&resume&&!document.hidden)game.paused=false;resume=false};
 $('#menu').onclick=()=>panel();$('#help').onclick=()=>panel(true);
-document.addEventListener('visibilitychange',()=>{if(document.hidden){game.paused=true;resume=false;abortDrag({})}});
-let previousPaint=0;
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&game){game.paused=true;resume=false;abortDrag({})}});
+let previousPaint=0,frameId=0;
 function frame(ts){
-  if(ts-previousPaint<15){requestAnimationFrame(frame);return}
+  if(ts-previousPaint<15){frameId=requestAnimationFrame(frame);return}
   previousPaint=ts;
   now=ts;
   if(!drag||drag.moved)$('#preview').hidden=true;
@@ -963,14 +988,16 @@ function frame(ts){
   if(dirty||drag||fx.length||view!==frame.view||frame.wasMoving){
     draw();frame.view=view;dirty=false;frame.wasMoving=!!drag||fx.length>0;
   }
-  requestAnimationFrame(frame);
+  frameId=requestAnimationFrame(frame);
 }
 Decks.bind(collection);
 for(const sheet of [creatures,incantations,magicArt,art]){
-  sheet.onload=()=>{handKey='';dirty=true;sync();Decks.repaint()};
+  sheet.onload=()=>{handKey='';dirty=true;if(game)sync();Decks.repaint()};
 }
 creatures.src='creatures.webp';
 incantations.src='incantations.webp';
 magicArt.src='../crystal-battle/spells.webp';
 art.src='../crystal-battle/atlas.webp';
-start();new ResizeObserver(resize).observe(board);resize();requestAnimationFrame(frame);
+$('#home').hidden=art.src.startsWith('data:');
+showTitle();
+new ResizeObserver(resize).observe(board);

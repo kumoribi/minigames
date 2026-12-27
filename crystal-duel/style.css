@@ -400,3 +400,89 @@ header>*{flex-shrink:0}
  #hint{font-size:11px}
  #rival{letter-spacing:-.03em}
 }
+/* Title and match setup */
+#titleScreen{
+ position:fixed;inset:0;isolation:isolate;overflow:auto;display:grid;grid-template-columns:47% 1fr;
+ background:radial-gradient(ellipse at 22% 44%,#173773,#081936 43%,#020a20 80%);color:#fff3ce;
+}
+.titleArt{position:absolute;inset:0 0 0 auto;z-index:-2;width:65%;height:100%;object-fit:cover;object-position:52% 29%;pointer-events:none;
+ mask-image:linear-gradient(to right,transparent,#0009 13%,black 31%)}
+#titleScreen::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+ background:linear-gradient(0deg,#030e26b0,transparent 25%),radial-gradient(ellipse at 16% 100%,#265b9b50,transparent 45%)}
+#titleScreen::after{content:"";position:absolute;inset:12px;pointer-events:none;z-index:-1;border:1px solid #eac07a60;
+ background:linear-gradient(#edce8a,#edce8a) top left/32px 2px,linear-gradient(#edce8a,#edce8a) top right/32px 2px,
+ linear-gradient(#edce8a,#edce8a) bottom left/32px 2px,linear-gradient(#edce8a,#edce8a) bottom right/32px 2px;
+ background-repeat:no-repeat}
+.titleMenu{margin:auto;display:grid;justify-items:center;padding:24px 0;width:min(89%,530px);text-align:center}
+.titleMark{width:100%;display:flex;align-items:center;justify-content:center;gap:6px}
+.titleMark svg{width:21%;max-height:7dvh;filter:drop-shadow(0 0 9px #55e8ff9c)}
+.titleMark::before,.titleMark::after,.titleSub::before,.titleSub::after{content:"";width:27%;height:1px;background:linear-gradient(90deg,transparent,#edc778)}
+.titleMark::after,.titleSub::after{transform:scaleX(-1)}
+#gameTitle,.titleSub{font-family:"Yu Mincho","Hiragino Mincho ProN","Noto Serif CJK JP","MS PMincho",serif}
+#gameTitle{margin:.09em 0 .05em;letter-spacing:.045em;text-indent:.045em;font-size:min(8.5vw,13.8dvh,108px);line-height:1.18;font-weight:900;
+ color:#ffdf99;background:linear-gradient(#fffdf0 10%,#fff2c0 39%,#fcc364 72%,#fff0bb);background-clip:text;-webkit-text-fill-color:transparent;
+ filter:drop-shadow(0 2px #713d11) drop-shadow(0 4px 7px #01071c)}
+.titleSub{display:flex;justify-content:center;align-items:center;gap:12px;width:100%;font-size:clamp(15px,min(2.15vw,4dvh),29px);
+ letter-spacing:.33em;color:#ffdfa4;line-height:1.6;text-shadow:0 1px 4px #061032}
+.titleSub::before,.titleSub::after{width:14%}
+.titleActions{width:87%;display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:clamp(15px,6dvh,70px)}
+.deckLine{grid-column:1/-1;display:flex;align-items:baseline;justify-content:center;gap:12px;min-width:0;line-height:1.45}
+.deckLine span{color:#a7c9eb;font-size:13px;white-space:nowrap}
+#titleDeck{font-size:clamp(14px,1.35vw,18px);color:#fff;overflow-wrap:anywhere;min-width:0}
+.titleActions button{display:flex;align-items:center;justify-content:center;gap:.45em;min-height:clamp(48px,7dvh,62px);
+ font-size:clamp(14px,1.45vw,19px);color:#edf7ff;border-radius:8px;border:1px solid #8faed0;
+ background:linear-gradient(#244674ed,#0c2040ed);box-shadow:inset 0 0 0 3px #0a183e75,0 5px 12px #01061848}
+.titleActions svg{width:1.28em;height:1.28em;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round}
+#prepare{grid-column:1/-1;min-height:clamp(55px,9dvh,78px);font-size:clamp(20px,2.2vw,28px);letter-spacing:.09em;color:#43230b;
+ background:linear-gradient(175deg,#fff0b2,#ffce73 55%,#ebaa42);border:1px solid #ffe4a7;
+ box-shadow:inset 0 0 0 2px #975715,inset 0 0 0 3px #fff3c1,0 5px 20px #02071270}
+#prepare::before,#prepare::after{content:"";width:7px;height:7px;transform:rotate(45deg);background:#a2601d;margin:0 auto}
+#home{position:absolute;top:max(21px,env(safe-area-inset-top));left:max(22px,env(safe-area-inset-left));display:flex;align-items:center;
+ padding:0 12px;font-size:13px;text-decoration:none;color:#f9ecce;background:#03142ac9;border-color:#dfc59269}
+#titleScreen :focus-visible{outline:3px solid white;outline-offset:3px}
+@media(hover:hover){#titleScreen :is(button,a):hover{filter:brightness(1.14)}}
+#titleScreen button:active{transform:translateY(1px);filter:brightness(1.2)}
+#panel[open]:not(:has(#level)){display:flex;flex-direction:column;overflow:hidden}
+#panel:not(:has(#level)) #content{overflow-y:auto;overscroll-behavior:contain;padding-right:4px}
+#panel:has(#level) h2{text-align:center}
+#levelTip{color:#b7dff7;font-size:13px}
+#panel #close,#toTitle{border-color:#7389aa}
+@media(orientation:portrait),(max-width:539px){
+ #titleScreen{display:flex;flex-direction:column;justify-content:flex-end;
+  background:radial-gradient(ellipse at 45% 67%,#153b73,#071730 47%,#050c1e)}
+ .titleArt{inset:0;width:100%;height:66%;object-position:52% 31%;mask-image:linear-gradient(black 53%,#000c 68%,transparent)}
+ #titleScreen::before{background:linear-gradient(0deg,#040d21 0%,#06183b82 29%,transparent 54%)}
+ .titleMenu{width:min(90%,540px);padding:0 0 max(6dvh,calc(env(safe-area-inset-bottom) + 22px));margin:auto auto 0}
+ .titleMark svg{max-height:5dvh}
+ #gameTitle{font-size:min(18vw,9.6dvh,113px)}
+ .titleSub{font-size:clamp(15px,4.8vw,27px)}
+ .titleActions{margin-top:clamp(14px,3.5dvh,45px);width:94%;gap:10px}
+ .titleActions button{font-size:clamp(14px,3.7vw,20px);min-height:clamp(46px,6.6dvh,72px)}
+ #prepare{font-size:clamp(21px,5.8vw,30px);min-height:clamp(54px,8dvh,82px)}
+}
+@media(orientation:portrait) and (max-height:680px){
+ .titleArt{height:61%}
+ .titleMenu{padding-bottom:max(23px,env(safe-area-inset-bottom))}
+ .titleActions{gap:7px;margin-top:10px}
+ .titleMark svg{max-height:4dvh}
+ .titleActions button{font-size:13px}
+}
+@media(orientation:landscape) and (max-height:540px) and (min-width:540px){
+ #titleScreen{grid-template-columns:46% 1fr}
+ .titleMenu{padding:14px 0;width:88%;padding-left:env(safe-area-inset-left)}
+ #titleScreen:has(#home:not([hidden])) .titleMenu{padding-top:50px}
+ .titleArt{width:61%}
+ .titleActions{width:100%;gap:6px;margin-top:10px}
+ #gameTitle{font-size:min(8vw,12dvh);margin:0}
+ .titleMark svg{max-height:5dvh}
+ .titleSub{font-size:14px;line-height:1.35}
+ #home{top:5px;left:10px;background:transparent;border:none;font-size:12px}
+ .titleActions button{min-height:44px;font-size:13px;gap:4px;padding:0}
+ #prepare{min-height:46px;font-size:18px}
+ .deckLine{font-size:12px;gap:6px}
+ .deckLine span,#titleDeck{font-size:12px}
+}
+@media(max-width:680px),(max-height:540px){
+ #titleScreen::after{inset:6px}
+ #home{left:max(10px,env(safe-area-inset-left));top:max(10px,env(safe-area-inset-top))}
+}

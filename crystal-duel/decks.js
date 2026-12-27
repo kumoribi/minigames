@@ -287,11 +287,16 @@ const Decks=(()=>{
     $('#exitDeck').onclick=()=>$('#builder').close();
     $('#applyDeck').onclick=()=>{
       if(!validDeck(current().ids))return;
-      if((!game.canRedraw(0)||forming||opening)&&!confirm('今の配置と手札をリセットして対戦を準備しますか？'))return;
+      if(game&&(!game.canRedraw(0)||forming||opening)&&!confirm('今の配置と手札をリセットして対戦を準備しますか？'))return;
       if(!DeckBook.apply(book))return;
-      save();$('#builder').close();start();
+      save();$('#builder').close();
+      if(!game){
+        $('#titleDeck').textContent=book.active.name;
+        panel();return;
+      }
+      start();
       note(book.active.name+' で準備しました'+(persistent?'':'（保存不可）'));
     };
   }
-  return {bind,load,repaint,tactic};
+  return {bind,load,repaint,tactic,build};
 })();
