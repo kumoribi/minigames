@@ -522,6 +522,68 @@ test('character steps follow actual travel and stop when blocked, paused, reloca
  const glide=art.motion(hawk,.1,false,false,true);
  assert.ok(glide.air&&glide.lift>0);
 });
+test('walking cels follow real movement, facing and stops without changing combat state',()=>{
+ for(const id of [1,2,4]){
+  const g=new Game(),u=g.add(0,'unit',id,5,7);
+  art.actorPose(u,g.t,false);
+  assert.equal(g.command(u,1,7),'');
+  const frames=new Set();
+  for(let i=0;i<110;i++){
+   play(g,.025*2);
+   const before={...u},pose=art.actorPose(u,g.t,false);
+   if(pose.walk){frames.add(pose.frame);assert.ok(pose.flip)}
+   assert.deepEqual(u,before);
+  }
+  assert.deepEqual([...frames].sort(),[5,6,7,8,9]);
+  const frozen={...art.actorPose(u,g.t,false)};
+  g.paused=true;g.advanceReal(1);
+  assert.deepEqual(art.actorPose(u,g.t,false),frozen);
+  assert.ok(!art.actorPose(u,g.t+.1,false).walk);
+  u.x+=1;assert.ok(!art.actorPose(u,g.t+.2,false).walk);
+  u.x+=.05;u.bound=g.t+2;
+  assert.equal(art.actorPose(u,g.t+.3,false).frame,0);
+ }
+});
+test('action cels are timed to real strikes and successful support, never to crystals',()=>{
+ for(const id of [1,2,5]){
+  const g=new Game(),u=g.add(0,'unit',id,3,6),v=g.add(1,'unit',2,3,5);
+  g.resolve([u]);
+  assert.equal(u.windup,v);
+  const wind=u.next*.7;
+  assert.equal(art.actorPose(u,wind,false).frame,2);
+  assert.equal(art.actorPose(u,wind,true).frame,0);
+  g.t=u.next;g.resolve([u]);
+  const e=g.events.find(e=>e.type==='strike');
+  assert.equal(e.from.key,u.key);
+  art.cue(g.units,e,g.t);
+  assert.equal(art.actorPose(u,g.t,false).frame,3);
+  assert.equal(art.actorPose(u,g.t+.15,false).frame,4);
+  assert.equal(art.actorPose(u,g.t+.15,true).frame,0);
+  assert.equal(art.actorPose(g.add(0,'gem',id,4,7),g.t,false),null);
+ }
+ const g=new Game(),leaf=g.add(0,'unit',4,4,6),ally=g.add(0,'unit',2,3,6);
+ g.support(leaf);assert.equal(g.events.length,0);
+ ally.hp-=3;g.support(leaf);
+ const heal=g.events.find(e=>e.type==='heal');
+ assert.equal(heal.from.key,leaf.key);
+ art.cue(g.units,heal,g.t);
+ assert.equal(art.actorPose(leaf,g.t+.1,false).frame,3);
+ assert.equal(art.actorPose(leaf,g.t+.22,false).frame,4);
+ g.healBy(ally,1);
+ art.cue(g.units,g.events.at(-1),1);
+ assert.ok(art.actorPose(leaf,1.1,false).frame<2);
+});
+test('wingbeats, idle poses and motion reduction are independent of the rules',()=>{
+ const g=new Game();
+ for(const id of [1,2,4,5]){
+  const u=g.add(0,'unit',id,id,7),before={...u},frames=new Set();
+  for(let i=0;i<120;i++)frames.add(art.actorPose(u,i/40,false).frame);
+  assert.ok(frames.size>=(id===5?5:2));
+  const resting=art.actorPose(u,3,true);
+  assert.equal(resting.frame,0);assert.equal(resting.lift,0);
+  assert.deepEqual(u,before);
+ }
+});
 test('all scripts and style sheets are in the offline cache',()=>{
  const fs=require('node:fs'),path=require('node:path');
  const worker=fs.readFileSync(path.join(__dirname,'../service-worker.js'),'utf8');

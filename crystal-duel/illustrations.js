@@ -96,6 +96,123 @@ const DuelArt=(()=>{
     }
     c.restore();
   }
-  return {frames,columns,rows,paint,motion,trail,strike};
+  // The pose sheet has two rows for each actor: five rest/action poses and five
+  // locomotion poses. Use the battle clock so pausing freezes the current cel.
+  const poseRows=new Map([[1,0],[2,2],[5,4],[4,6]]);
+  const actors=new WeakMap();
+  const wingBeat=[5,6,7,8,7,9],hover=[1,6,7,8,7,9];
+  function actor(u){
+    let a=actors.get(u);
+    if(!a){
+      a={x:u.x,y:u.y,t:-1,step:0,wing:0,flip:!!u.s,frame:0,lift:0,dx:0,dy:0,hit:-1,action:-1};
+      actors.set(u,a);
+    }
+    return a;
+  }
+  function cue(units,e,t){
+    // A heal from a crystal or passive regeneration is not a fairy cast.
+    const hit=e.type==='hit',source=hit?e:e.from;
+    if(source?.kind!=='unit'||!poseRows.has(source.id))return;
+    const heal=e.type==='heal'&&source.id===4;
+    if(!hit&&!heal&&e.type!=='strike')return;
+    const u=units.find(v=>v.key===source.key);
+    if(!u)return;
+    const a=actor(u);
+    if(hit){a.hit=t;return}
+    if(!heal&&a.heal&&t-a.action<.29)return;
+    a.heal=heal;a.action=t;
+    const dx=e.x-source.x,dy=e.y-source.y,d=Math.hypot(dx,dy)||1;
+    a.ax=dx/d;a.ay=dy/d;
+    if(Math.abs(dx)>.08)a.flip=dx<0;
+    return a.flip;
+  }
+  function actorPose(u,t,reduced){
+    if(u.type!=='unit'||!poseRows.has(u.id))return null;
+    const a=actor(u),dx=u.x-a.x,dy=u.y-a.y,dist=Math.hypot(dx,dy);
+    const elapsed=t-a.t,first=a.t<0;
+    a.x=u.x;a.y=u.y;a.t=t;
+    if(first||elapsed!==0||dist>0){
+      a.walk=!first&&elapsed>0&&dist>1e-6&&dist<.3&&!u.windup&&!(u.bound>t);
+      if(a.walk){
+        if(u.id===5)a.wing=(a.wing+elapsed*.98)%1;
+        a.step=(a.step+dist/(u.id===2 ? .24 : .43))%1;
+        if(Math.abs(dx)>.12*dist)a.flip=dx<0;
+      }else if(dist>=.3||dist>0&&elapsed===0)a.step=0;
+    }
+    a.frame=0;a.lift=a.dx=a.dy=0;
+    if(reduced||u.bound>t)return a;
+    const age=t-a.action,air=u.id===5,leaf=u.id===4;
+    const cycle=t*2+u.key*.37;
+    if(age<(a.heal ? .29 : .19)){
+      if(a.heal){
+        a.frame=age<.035?2:age<.19?3:4;
+        a.lift=.066*Math.sin(Math.PI*age/.29);
+      }else{
+        const strength=u.id===1 ? .18 : u.id===2 ? .12 : .08;
+        const reach=strength*(1-Math.max(0,age-.04)/.15)**2;
+        a.dx=reach*a.ax;a.dy=reach*a.ay;
+        a.frame=leaf?5:age<(air ? .13 : .058)?3:4;
+        if(u.id===2&&a.frame===4)a.dy+=.038;
+      }
+    }else if(u.windup){
+      const wind=Math.max(0,Math.min(1,(t-u.since)/Math.max(.001,u.next-u.since)));
+      const vx=u.windup.x-u.x,vy=u.windup.y-u.y,d=Math.hypot(vx,vy)||1;
+      if(Math.abs(vx)>.08)a.flip=vx<0;
+      const pull=-.066*Math.sin(wind*Math.PI);
+      a.dx=pull*vx/d;a.dy=pull*vy/d;
+      a.frame=leaf?0:wind<.38?0:u.id===1&&wind>.85?3:2;
+    }else if(air){
+      const phase=cycle*1.03+a.wing,beat=a.walk?wingBeat:hover;
+      a.frame=beat[Math.floor(phase*beat.length)%beat.length];
+      a.lift=.035*Math.sin(phase*2*Math.PI);
+    }else if(leaf){
+      a.frame=a.walk?5+Math.floor(a.step*5):cycle%2.9<.3?1:0;
+      a.lift=.048*Math.sin(cycle*4.1);
+    }else if(a.walk){
+      a.frame=5+Math.floor(a.step*5);
+    }else{
+      a.frame=u.id===1?+(cycle%5.2<.72):+(cycle%3.2<1.25);
+    }
+    const recoil=t-a.hit;
+    if(recoil<.11)a.dx+=(u.s?1:-1)*.06*Math.sin(recoil*58)*(1-recoil/.11);
+    return a;
+  }
+  function paintActor(c,sheet,u,t,reduced,x,y,size){
+    if(!sheet.complete||!sheet.naturalWidth)return false;
+    const a=actorPose(u,t,reduced);
+    if(!a)return false;
+    const col=a.frame%5,row=poseRows.get(u.id)+Math.floor(a.frame/5);
+    const side=size*(u.id===4?1.08:1.1);
+    c.save();c.translate(x+size*a.dx,y+size*(a.dy-a.lift));
+    if(a.flip)c.scale(-1,1);
+    c.drawImage(sheet,col*128,row*128,128,128,-side/2,-side/2,side,side);
+    c.restore();
+    return true;
+  }
+  // Flame starts at the mouth, then follows the strike's target snapshot.
+  function breath(c,sx,sy,x,y,size,flip,age){
+    if(age<0||age>=290)return;
+    const p=age/290,dir=flip?-1:1;
+    const ox=sx+dir*.45*size,oy=sy-.1*size;
+    const dx=x-ox,dy=y-oy,len=Math.hypot(dx,dy)||1;
+    c.save();c.translate(ox,oy);c.rotate(Math.atan2(dy,dx));
+    c.globalAlpha=1-p*p;c.lineCap='round';
+    for(const [width,color] of [[.20,'#d83613'],[.135,'#ff951c'],[.055,'#fff497']]){
+      c.beginPath();
+      for(let i=0;i<=12;i++){
+        const s=p*p+(1-p*p)*i/12;
+        const bend=Math.sin(Math.PI*s)*size*(Math.sin(14*s-p*12)*.055-dir*dy/len*.17);
+        c.lineTo(len*s,bend);
+      }
+      c.strokeStyle=color;c.lineWidth=size*width;c.stroke();
+    }
+    c.fillStyle='#ffe46d';
+    for(let j=0;j<5;j++){
+      const a=j*1.257+p,r=size*(.12+.3*p);
+      c.beginPath();c.arc(len+r*Math.cos(a),r*Math.sin(a),size*.044,0,Math.PI*2);c.fill();
+    }
+    c.restore();
+  }
+  return {frames,columns,rows,paint,motion,trail,strike,cue,actorPose,paintActor,breath};
 })();
 if(typeof module!=='undefined')module.exports=DuelArt;

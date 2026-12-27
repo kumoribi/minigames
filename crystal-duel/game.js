@@ -3,7 +3,7 @@ const {Game,cards,W,H,home,HOME_ROWS,canSummonNeutral,zoneError,MATCH_SECONDS,se
 const $=s=>document.querySelector(s),board=$('#board'),ctx=board.getContext('2d');
 const art=new Image();
 const magicArt=new Image();
-const creatures=new Image(),incantations=new Image();
+const creatures=new Image(),incantations=new Image(),poses=new Image();
 function artReady(id){
   const frame=DuelArt.frames.get(id);
   const loaded=sheet=>sheet.complete&&sheet.naturalWidth>0;
@@ -544,7 +544,6 @@ function draw(){
     ctx.beginPath();ctx.ellipse(x,y+size*.32,size*.42,size*.13,0,0,2*Math.PI);
     ctx.fillStyle='#30261463';ctx.fill();
     if(selected===u){ctx.strokeStyle='#16fdff';ctx.lineWidth=4;ctx.stroke()}
-    const pose=CombatView.pose(u,plan);
     const illustrated=u.type==='unit'&&DuelArt.frames.has(id);
     const track=illustrated?DuelArt.motion(u,game.t,game.paused,reduced.matches,Battle.flying(u)):null;
     if(track?.moving)DuelArt.trail(ctx,track,x,y+size*(track.air?0:.05),size);
@@ -552,8 +551,11 @@ function draw(){
     const passing=u.crossing&&!game.free(u.x,u.y,u);
     if(passing)ctx.globalAlpha=.68;
     const flip=track?track.flip:!!u.s&&!gem&&!base;
-    sprite(ctx,base?8:gem?7:id,pose.x,pose.y+size*(.08-(track?.lift||0)),
-      base?cw*1.27:cw*.98*scale,ch*.84*scale,flip,!!u.s&&(gem||base));
+    if(!DuelArt.paintActor(ctx,poses,u,game.t,reduced.matches,x,y,size*scale)){
+      const pose=CombatView.pose(u,plan);
+      sprite(ctx,base?8:gem?7:id,pose.x,pose.y+size*(.08-(track?.lift||0)),
+        base?cw*1.27:cw*.98*scale,ch*.84*scale,flip,!!u.s&&(gem||base));
+    }
     if(passing)ctx.globalAlpha=1;
     if(!illustrated)CombatView.anticipation(u,plan);
     else if(!reduced.matches&&u.windup&&u.next>game.t&&u.next-game.t<=.2)
@@ -569,7 +571,9 @@ function draw(){
     }
   }
   for(const e of fx){
-    if(e.type==='strike'&&DuelArt.frames.has(e.from?.id)){
+    if(e.type==='strike'&&e.from?.id===5&&poses.naturalWidth&&!reduced.matches){
+      DuelArt.breath(ctx,X(e.from.x),Y(e.from.y),X(e.x),Y(e.y),size,e.flip??!!e.from.s,now-e.born);
+    }else if(e.type==='strike'&&DuelArt.frames.has(e.from?.id)){
       const id=e.from.id;
       if(!reduced.matches)DuelArt.strike(ctx,X(e.from.x),Y(e.from.y),X(e.x),Y(e.y),
         size,now-e.born,cards[id].range>1,palette[id]);
@@ -932,7 +936,7 @@ function panel(help=false){
     '<b>③ 味方を動かす</b><p>味方を選び、空き位置で移動、敵で追跡攻撃。ドラッグも可能。通常はその場で迎撃。味方にドラッグで護衛。未選択で「進撃」を押すと全軍が前進します。召喚は同時に9体まで。</p>'+
     '<p>全方向に連続移動します。距離1にかかる時間は6秒÷速度です。氷狼は1.2秒、岩の守護者は6秒です。</p>'+
     '<b>戦闘の見方</b><p>味方を選ぶと金色の円が射程、水色の破線が現在の経路、赤い矢印と四隅の印が攻撃対象です。経路は敵や障害物に応じて変わります。耐久の下の金色ゲージは次の行動までの準備。射程内なら満タンで攻撃します。攻撃準備（！）1秒、攻撃後は3秒間疲労（休）。近接の迎撃中は相手を足止めしますが、後退は可能。速攻以外は召喚直後の0.9秒は移動できません。同時に攻撃できる相手とは相打ちも起こります。</p>'+
-    '<b>④ 緑の範囲で回復・防衛</b><p>味方を選ぶと回復範囲が緑に光ります。晶石から半径2、本陣から半径1以内の味方モンスター全員が6秒ごとに耐久＋1。晶石自身も攻撃中を含め6秒ごとに耐久＋1。範囲が重なっても1回です。魔力遮断中は自己回復が止まり、本陣は回復しません。若葉の精は半径2以内で耐久割合が最も低い味方モンスターか晶石1体を即座に2回復します。自身と本陣は対象外。成功後のみ12秒待ちます。進撃時に負傷した味方を追い、対象がいなければ攻撃します。手動指示を優先し、防衛中と晶石化中は追従しません。</p>'+
+    '<b>④ 緑の範囲で回復・防衛</b><p>味方を選ぶと回復範囲が緑に光ります。晶石から半径2、本陣から半径1以内の味方モンスター全員が6秒ごとに耐久＋1。晶石自身も攻撃中を含め6秒ごとに耐久＋1。範囲が重なっても1回です。魔力遮断中は自己回復が止まり、本陣は回復しません。若葉の精は半径2以内で耐久割合が最も低い味方モンスターか晶石1体を即座に2回復します。自身と本陣は対象外。回復に成功すると葉を広げ、次の回復まで12秒待ちます。進撃時に負傷した味方を追い、対象がいなければ攻撃します。手動指示を優先し、防衛中と晶石化中は追従しません。</p>'+
     '<p>味方を選んで「防衛」を押すと追跡をやめ、射程内の敵を迎撃します。空き位置へ移動しても防衛を続けます。移動先を決めてから防衛に切り替えても移動先を守ります。解除・攻撃・護衛・全軍進撃で防衛を終了します。</p>'+
     '<b>⑤ 正体を見破る</b><p>晶石は固定です。元の耐久と特性は維持。偵察か固有特性の発動で正体が判明します。共通の範囲回復では正体は分かりません。</p>'+
     '<b>⑥ 魔法を使う</b><p>紫枠が魔法、金枠がモンスターです。魔法は晶石化できません。手札から盤面へドラッグし、離すと詠唱開始。開始時にマナを支払い、速攻は1秒、通常は4秒、大崩壊は6秒。画面上部に詠唱中の魔法・残り秒数・対象を表示します。詠唱中も移動・攻撃は進みます。後から唱えた魔法から解決し、対象が消えると不発です。直前の敵魔法に使える呪文破棄・魔力徴収は緑枠と「対応」が目印です。手札からドラッグ、または選んで「発動」。徴収にはマナ欄の「◆2 支払」で応じます。自分の魔法が不発になったときは手札の上で理由を確認できます。瞬間移動は味方を選んで空き位置へ。盤外で離すと取消。単体は緑の円が対象を追い、範囲は橙色（毒は紫色）の円で表示します。大突風と大崩壊は「発動」か盤面のどこでも使えます。大崩壊は味方も含めた対象を赤い円で示します。火球・引力・毒エリアは盤面の好きな地点で発動でき、空振りでもカードとマナを消費します。移設はカードを選んで自分の晶石を敵陣を含む空き位置へドラッグ。前借りは盤面のどこでも使えます。タップ操作では単体は対象を指定、範囲は着弾点を選んで「発動」。移設は晶石と移設先を順に指定し、前借りは「発動」で確定します。</p>'+
@@ -943,7 +947,7 @@ function panel(help=false){
     '<b>⑧ 新しい能力</b><p>手札から召喚時の能力は通常召喚でのみ発動します。蘇生や晶石化では発動しません。晶石化すると「晶石」欄の能力を使います。破壊時の能力は生け贄でも発動します。手札に戻すと発動しません。盾1回の付与は既存の盾を上書きしません。</p>'+
     '<p>速攻は召喚酔いがなく中立エリアにも直接召喚できます。飛行は地上を通過、到達は飛行を迎撃。警戒は近接の疲労中も足止め。先制の準備は0.5秒。貫通は余剰ダメージが後方に届き、絆魂は与えた実ダメージで本陣を回復。潜伏は攻撃準備まで隠れ、接死は傷つけた敵ユニットを破壊。再生は6秒ごとに自己回復。偵察は半径2の敵晶石の正体を見破ります。</p>'+
     '<b>左上はコスト、下は ⚔攻撃 ♥耐久 »速度</b>'+cards.map(c=>'<p>'+c.name+'（'+(c.id===MINION?'晶石生産専用':c.id===21?'分裂専用':c.cost)+'） '+c.info+'</p>').join('')+
-    '<p>停止中も配置・指示ができます。別タブに移ると停止します。デッキと編集中の内容はこのブラウザに自動保存します。対戦は保存されず、再読み込みでタイトルに戻ります。</p>':
+    '<p>停止中も配置・指示ができます。別タブに移ると停止します。端末のモーション軽減設定でユニットの動きを抑えられます。デッキと編集中の内容はこのブラウザに自動保存します。対戦は保存されず、再読み込みでタイトルに戻ります。</p>':
     '<h2>'+ (end?['勝利！','敗北','引き分け'][game.result]:fromTitle?'対戦準備':'晶石戦記')+'</h2>'+
     (end?'<p>'+game.reason+'</p><p>本陣の耐久　自軍 '+game.players[0].base.hp+' ／ 敵軍 '+game.players[1].base.hp+'</p>':'')+
     '<label>開始時の盤面<select id="opening"><option>本陣のみ（マナ3）</option><option>前線から（晶石3個・2体）</option></select></label><br>'+
@@ -981,7 +985,8 @@ function frame(ts){
   last=ts;
   for(const e of game.events.splice(0)){
     if(e.reason&&!e.s)note(e.value+' · '+e.reason,true);
-    fx.push({...e,born:now});
+    const flip=DuelArt.cue(game.units,e,game.t);
+    fx.push({...e,born:now,flip});
   }
   fx=fx.slice(-32);sync();
   const view=[game.serial,game.t,selected?.key,selected?.guard,pick,mode,selected?.order?.target?.key,selected?.order?.x,selected?.order?.y].join('/');
@@ -991,9 +996,11 @@ function frame(ts){
   frameId=requestAnimationFrame(frame);
 }
 Decks.bind(collection);
-for(const sheet of [creatures,incantations,magicArt,art]){
+reduced.addEventListener('change',()=>{dirty=true});
+for(const sheet of [creatures,incantations,magicArt,art,poses]){
   sheet.onload=()=>{handKey='';dirty=true;if(game)sync();Decks.repaint()};
 }
+poses.src='poses.webp';
 creatures.src='creatures.webp';
 incantations.src='incantations.webp';
 magicArt.src='../crystal-battle/spells.webp';
