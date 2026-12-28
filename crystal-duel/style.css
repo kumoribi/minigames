@@ -110,6 +110,15 @@ option{background:#142844}
 #search::placeholder{color:#a9c4dd;font-size:13px}
 #builder :is(#byCost,#viewMode){font-size:13px;border-color:#5885ad}
 #matches{font-size:12px;min-width:36px;text-align:right;color:#b5ebf8}
+.catalogOrder{margin-top:6px}
+#builder .catalogOrder :is(button,select){flex:1;min-width:0;font-size:13px;border-color:#5885ad}
+#builder #abilityFilter.selected,#abilityChoices [aria-pressed=true]{background:#14517a;border-color:#79fff7;color:#c6ffff}
+#abilityChoices{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+#abilityChoices button{margin:0;padding:2px;border-color:#5885ad}
+#abilityChoices #clearAbilities{border-color:#deb369;color:#ffe4aa}
+#deckTools:has(#abilityChoices) p{margin:8px 0;line-height:1.5}
+#abilityHits{text-align:center;color:#b5ebf8}
+#deckTools:has(#abilityChoices) #dismiss{background:linear-gradient(#ffedbb,#e4aa50);color:#251803}
 #catalog.noHits:before{content:'該当なし · 検索語や条件を変更してください';padding:16px;font-size:13px;color:#bbd5dd;grid-column:1/-1}
 #catalog{min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;display:grid;align-content:start;
  grid-template-columns:repeat(auto-fill,minmax(min(140px,48%),1fr));gap:9px;padding:9px;background:#051024;scrollbar-color:#456180 #0a162a}
@@ -124,7 +133,7 @@ option{background:#142844}
 .art b{position:absolute;top:3px;left:3px;width:26px;border-radius:50%;border:1px solid #ffde8c;
  background:linear-gradient(#2e8fe7,#103674);color:white;font:700 19px/24px Georgia,serif;box-shadow:0 2px 4px #0009}
 #catalog .detail{grid-column:1/-1;background:none;color:var(--ink);font-size:15px;border:none;line-height:1.45;padding:4px 0}
-.detail small{display:block;color:#aad9ec;font-size:12px;white-space:nowrap}
+.detail small{display:block;color:#aad9ec;font-size:12px;word-spacing:.45em;word-break:keep-all}
 .entry output{text-align:center;font-size:17px;color:var(--ink);font-variant-numeric:tabular-nums}
 .entry .minus,.entry .plus{font-size:19px;border-color:#547391}
 .entry .plus,#addOne{background:linear-gradient(#245c86,#13375b);border-color:#70bfdb}
@@ -132,10 +141,11 @@ option{background:#142844}
 .list .entry{grid-template-columns:48px 1fr 44px 25px 44px}
 #catalog.list :is(.art,.detail){grid-column:auto}
 #catalog.list .detail{text-align:left;font-size:14px;padding-left:6px}
-#catalog.list small{font-size:11px}
+#catalog.list small{font-size:11px;word-spacing:.08em}
 .list .art b,#catalog:not(.list) .detail span{display:none}
 #builder button:disabled,#redrawPanel button:disabled,#deckTools button:disabled{opacity:.45;cursor:default}
-#builder #applyDeck{display:block;width:100%}
+#builder #applyDeck{flex:1}
+#builder #resetDeck{min-width:26%;border-color:#bb746e;color:#ffbcb5;background:#361f32}
 #deckHint{font-size:12px;text-align:center;margin-bottom:5px}
 #deckTools label{display:block;margin-top:12px}
 #nameDeck{width:100%;height:44px;border:1px solid #64849b;border-radius:8px;padding:8px;font-size:16px}
@@ -216,6 +226,13 @@ option{background:#142844}
  #builder #filters button{font-size:11px}
  #builder #libraryBar{overflow-y:auto;min-height:0;align-self:stretch}
  #catalog:not(.list){grid-template-columns:repeat(auto-fill,minmax(min(134px,48%),1fr))}
+ #deckTools:has(#abilityChoices){padding:8px 12px;width:min(96vw,520px);max-height:97dvh}
+ #deckTools:has(#abilityChoices) :is(h2,p,#dismiss){margin:3px 0}
+ #deckTools:has(#abilityChoices) h2{font-size:16px}
+ #abilityChoices{grid-template-columns:repeat(4,1fr);gap:4px}
+}
+@media(orientation:portrait) and (max-height:610px){
+ #tactic{display:none}
 }
 @media(orientation:landscape) and (max-height:560px) and (max-width:765px){
  #builder .line{gap:3px}
@@ -224,6 +241,9 @@ option{background:#142844}
  #builder #search{padding:0 3px}
  #builder #search::placeholder{font-size:11px}
  #builder #matches{min-width:29px;font-size:10px}
+ #builder .catalogOrder :is(button,select){font-size:11px;padding-inline:1px}
+ .catalogOrder,.searchRow{margin-block:0}
+ #libraryBar>.line+.line{margin-top:4px}
  #catalog.list .entry{grid-template-columns:44px 1fr 44px 22px 44px;padding:3px}
  #catalog.list small{font-size:10px}
 }

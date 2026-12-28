@@ -6,6 +6,53 @@ const Guide=require('./keywords.js');
 const Book=require('./decks.js');
 const roundTrip=book=>Book.restore(JSON.parse(JSON.stringify(Book.snapshot(book))));
 
+test('リセットは編集枠だけを0枚で保存し、適用済みデッキとほかの枠は維持する',()=>{
+  for(const custom of [false,true]){
+    const book=Book.restore();
+    if(custom)Book.create(book,'自作デッキ');
+    const d=book.slots[book.index];
+    d.ids=presets[3].ids.slice();
+    assert.ok(Book.apply(book));
+    const before=roundTrip(book);
+    Book.reset(book);
+    assert.equal(Book.apply(book),false);
+    before.slots[book.index].ids=[];
+    assert.deepEqual(roundTrip(book),before);
+    assert.ok(Book.adjust(book.slots[book.index],0,1));
+    assert.deepEqual(roundTrip(book).slots[book.index].ids,[0]);
+  }
+});
+
+test('能力の組み合わせは常時持つものだけに一致し、魔法や単発の偵察を除く',()=>{
+  const matching=(...keys)=>pool.filter(id=>Guide.hasAbilities(cards[id],keys));
+  assert.deepEqual(matching(),pool);
+  assert.deepEqual(matching('reach'),[2,48,49,50,59,65,70,77]);
+  assert.deepEqual(matching('reach','first'),[50]);
+  assert.deepEqual(matching('air','haste'),[45,81]);
+  assert.deepEqual(matching('scout'),[3,46]);
+  assert.deepEqual(matching('stealth','lethal'),[39]);
+  assert.deepEqual(matching('watch','air'),[]);
+  for(const {key} of Guide.abilityOptions){
+    const expected=pool.filter(id=>!cards[id].spell&&Guide.forCard(cards[id]).includes(key));
+    assert.deepEqual(matching(key),expected,key);
+  }
+});
+
+test('全ステータスで同値は標準順、値のないカードは昇降順とも末尾、元の一覧は不変',()=>{
+  const original=pool.slice();
+  for(const field of ['cost','atk','hp','speed','range','seconds']){
+    const stat=id=>cards[id][field];
+    const values=[...new Set(original.map(stat).filter(Number.isFinite))].sort((a,b)=>a-b);
+    for(const direction of ['asc','desc']){
+      const order=direction==='asc'?values:values.slice().reverse();
+      const expected=[...order,undefined].flatMap(value=>original.filter(id=>stat(id)===value));
+      assert.deepEqual(Book.orderedPool(field+'-'+direction),expected);
+    }
+  }
+  assert.deepEqual(Book.orderedPool(''),original);
+  assert.deepEqual(pool,original);
+});
+
 for(const size of [9,27,28]){
   test('旧'+size+'枠の編集内容・選択位置・対戦デッキを維持する',()=>{
     const slots=presets.slice(0,size).map(Book.copy);

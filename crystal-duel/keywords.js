@@ -36,9 +36,19 @@ const CardGuide=(()=>{
   const terms={...abilities,...states,recon:['偵察','発動時に範囲内の敵晶石の正体を見破る。']};
   const keys=Object.keys(abilities);
   const triggered={ward:'shield',wave:'shield',cold:'bind',recon:'recon'};
+  const abilityOptions=keys.map(key=>({key,name:abilities[key][0]}));
+  function nativeKeys(card){
+    if(card.spell)return [];
+    return innate[card.id]?.slice()||keys.filter(k=>card[k]);
+  }
+  function hasAbilities(card,required){
+    if(!required.length)return true;
+    const own=nativeKeys(card);
+    return required.every(key=>own.includes(key));
+  }
   function forCard(card){
     if(card.spell)return spells[card.id]||[];
-    const list=innate[card.id]?.slice()||keys.filter(k=>card[k]);
+    const list=nativeKeys(card);
     for(const event of [card.enter,card.death,card.rune]){
       const key=triggered[event];
       if(!key||list.includes(key)||(key==='recon'&&list.includes('scout')))continue;
@@ -71,6 +81,6 @@ const CardGuide=(()=>{
       '<h3>キーワード能力</h3>'+definitions(keys,true)+
       '<h3>状態と行動制限</h3>'+definitions(Object.keys(states),true)+'</details>';
   }
-  return {forCard,rules,preview,glossary};
+  return {abilityOptions,hasAbilities,forCard,rules,preview,glossary};
 })();
 if(typeof module!=='undefined')module.exports=CardGuide;
