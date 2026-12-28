@@ -335,7 +335,7 @@ const Battle = (() => {
       u.card=id;
       if(gem)p.ready=this.t+7.5;else p.mana=Math.max(0,p.mana-c.cost);
       this.spend(p,i);
-      this.log(s,gem?'晶石を設置':c.name+'を召喚');
+      if(!u.hidden||s===0)this.log(s,gem?'晶石を設置':c.name+'を召喚');
       this.emit('spawn',u,gem?'回復速度＋15％':'召喚');
       if(!gem&&c.enter){this.pulse(u,c.enter);this.checkResult()}
       return '';
@@ -601,6 +601,13 @@ const Battle = (() => {
       // A small ward never replaces a stronger shield.
       if(u.shield<=this.t){u.shield=this.t+seconds*RATE;u.blocks=1;this.emit('block',u,'盾')}
     }
+    crystalTargets(s,origin,kind){
+      if(!['recon','reconAll','reconWard','sabotage'].includes(kind))return [];
+      const targets=this.gems(1-s).filter(v=>kind==='sabotage'||!v.known);
+      if(kind==='reconAll')return targets;
+      // Ties go to the earlier crystal. Never use the hidden card or its stats.
+      return targets.sort((a,b)=>distance(origin,a)-distance(origin,b)||a.key-b.key).slice(0,1);
+    }
     pulse(u,kind){
       if(!kind)return;
       const s=u.s,p=this.players[s];
@@ -625,7 +632,13 @@ const Battle = (() => {
         case 'mend': for(const v of around(2,true,['unit','gem']))this.healBy(v,2);break;
         case 'rally': for(const v of around(2,true))this.strengthen(v,0,1);break;
         case 'wave': for(const v of around(2,true))this.ward(v,10);break;
-        case 'recon': for(const v of around(3,false,['gem']))this.reveal(v);break;
+        case 'recon': case 'reconAll': case 'reconWard': case 'sabotage':
+          for(const v of this.crystalTargets(s,u,kind)){
+            if(kind==='sabotage')this.hurt(v,2);
+            else this.reveal(v);
+          }
+          if(kind==='reconWard')this.ward(u,12);
+          break;
         case 'spark': for(const v of around(1.5))this.hurt(v,2);break;
         case 'cold': for(const v of around(2))this.bindUnit(v,3);break;
         case 'break': for(const v of around(2,false,['gem']))this.hurt(v,3);break;
@@ -1251,12 +1264,19 @@ const Battle = (() => {
         options=safe.length?safe:options.filter(c=>gem||c.enter!=='study'||p.deck.length>0);
       }
       if(!options.length)return;
-      const wantsScout=this.units.some(v=>v.s!==s&&v.type==='gem'&&this.visible(v,s)===null)&&!this.units.some(v=>v.s===s&&v.id===3);
+      const enemyGems=this.gems(1-s),unseen=enemyGems.filter(v=>!v.known).length;
+      const wantsScout=unseen&&!army.some(u=>u.id===3||cards[u.id].scout);
       const airThreat=this.units.some(u=>u.s!==s&&!u.hidden&&flying(u))&&
         !army.some(u=>flying(u)||reaches(u));
       const rating=c=>{
         const intercept=airThreat&&(c.id===2||c.id===3||c.id===5||c.reach||c.air);
-        const bonus=tactics.score(this,s,c,gem);
+        let bonus=tactics.score(this,s,c,gem);
+        // Keep an immediate answer in hand when there is something to scout or hit.
+        if(unseen&&['recon','reconAll','reconWard'].includes(c.enter)){
+          const value=c.enter==='reconAll'&&unseen>1?5:2;
+          bonus+=gem?-value:value;
+        }
+        if(enemyGems.length&&c.enter==='sabotage')bonus+=gem?-3:3;
         if(gem)return bonus+c.hp+(this.level&&c.id===0?(p.hand.includes(15)&&p.hand.includes(16)?16:7):0)+(this.level&&c.id===20&&p.hand.includes(115)?12:0)-(intercept?12:0);
         return bonus+c.cost+(wantsScout&&c.id===3?4:0)+(intercept?8:0);
       };

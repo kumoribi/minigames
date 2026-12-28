@@ -211,8 +211,8 @@ test('specialized crystals: only split produces, dragon fires, silence suspends 
  play(g,22);assert.equal(g.minions(0).length,0);
  play(g,10);assert.equal(g.minions(0).length,1);
 });
-test('neutral ground is open only to the seven haste summons, before and during battle',()=>{
- const haste=[1,43,44,45,57,74,81];
+test('neutral ground is open only to the eight haste summons, before and during battle',()=>{
+ const haste=[1,43,44,45,57,72,74,81];
  assert.deepEqual(cards.filter(c=>c?.haste).map(c=>c.id),haste);
  for(const s of [0,1])for(const id of haste)for(const y of [2.5001,4.5,6.4999]){
   const g=new Game(),p=g.players[s];
@@ -438,6 +438,88 @@ test('hand-only trigger, shield on entry, crystal death, suppression and respawn
  const silent=g.add(0,'gem',64,5,8);silent.muted=12;g.hurt(silent,5);assert.equal(q.deck.length,29);
  p.hand[2]=53;p.mana=3;assert.equal(g.place(0,2,false,0,7),'');
  assert.equal(g.at(0,7).blocks,1);
+});
+test('Moon Owl reveals all enemy crystals once on entry, then only scouts within two',()=>{
+ for(const s of [0,1]){
+  const g=new Game(),y=a=>s?9-a:a;
+  const own=g.add(s,'gem',3,0,y(7)),far=g.add(1-s,'gem',4,6,y(0)),near=g.add(1-s,'gem',1,1,y(2.5));
+  const known=g.add(1-s,'gem',2,0,y(1));known.known=true;
+  g.players[s].hand[0]=46;
+  assert.ok(g.place(s,0,false,1,y(5)));assert.ok(!near.known&&!far.known);
+  assert.equal(g.place(s,0,false,1,y(6.5)),'');
+  assert.ok(near.known&&far.known&&!own.known);
+  assert.equal(g.events.filter(e=>e.type==='reveal').length,2);
+  const later=g.add(1-s,'gem',0,4,y(2)),owl=g.at(1,y(6.5));
+  g.support(owl);assert.ok(!later.known);
+  owl.x=4;owl.y=y(4);g.support(owl);assert.ok(later.known);
+ }
+});
+test('soldier and stealth scout pick the nearest unknown crystal without disclosing the scout',()=>{
+ for(const s of [0,1])for(const id of [62,72]){
+  const g=new Game(),y=a=>s?9-a:a;
+  const far=g.add(1-s,'gem',0,6,y(0)),known=g.add(1-s,'gem',1,1,y(2.5));known.known=true;
+  const a=g.add(1-s,'gem',2,0,y(1)),b=g.add(1-s,'gem',6,2,y(1));
+  g.players[s].hand[0]=id;
+  const row=y(id===72?4:7);
+  assert.deepEqual(g.crystalTargets(s,{x:1,y:row},cards[id].enter),[a]);
+  assert.equal(g.place(s,0,false,1,row),'');
+  assert.ok(a.known&&!b.known&&!far.known);
+  const u=g.at(1,row);
+  if(id===62){assert.equal(u.blocks,1);assert.equal(u.shield,6)}
+  else{
+   assert.equal(g.visible(u,1-s),null);assert.equal(u.sleep,g.t);
+   if(s)assert.ok(!g.history.some(e=>e.text.includes(cards[id].name)));
+   assert.ok(g.events.every(e=>e.key!==u.key&&e.from?.key!==u.key));
+  }
+ }
+});
+test('soldier gets one 12-second shield even on an empty field, not on resurrection',()=>{
+ const g=new Game();g.players[0].hand[0]=62;
+ assert.equal(g.place(0,0,false,1,8),'');
+ const u=g.at(1,8);g.hurt(u,2);assert.equal(u.hp,5);g.hurt(u,2);assert.equal(u.hp,3);
+ g.hurt(u,3);const gem=g.add(1,'gem',2,5,0);
+ assert.equal(fromGrave(g,0,119,[g.players[0].grave.at(-1)]),'');play(g,4);
+ const revived=g.troops(0)[0];assert.equal(revived.id,62);assert.equal(revived.blocks,0);assert.ok(!gem.known);
+ const h=new Game();h.players[0].hand[0]=62;h.place(0,0,false,1,8);
+ play(h,12.1);const later=h.troops(0)[0];h.hurt(later,1);assert.equal(later.hp,4);
+});
+test('crystallizing does not scout until destruction, and suppression cancels the crystal effect',()=>{
+ for(const id of [43,72])for(const muted of [false,true]){
+  const g=new Game(),a=g.add(1,'gem',1,1,1),b=g.add(1,'gem',4,6,0);
+  g.players[0].hand[0]=id;
+  assert.equal(g.place(0,0,true,1,8),'');assert.ok(!a.known&&!b.known);
+  const crystal=g.at(1,8);if(muted)crystal.muted=1;
+  g.hurt(crystal,20);g.hurt(crystal,20);
+  assert.equal(a.known,!muted);assert.equal(b.known,!muted&&id===72);
+  assert.equal(g.events.filter(e=>e.type==='reveal'&&e.s===1).length,muted?0:id===43?1:2);
+ }
+});
+test('tunnel fairy hits one nearest live enemy crystal, respecting shields and crystal death rules',()=>{
+ for(const s of [0,1]){
+  const g=new Game(),y=a=>s?9-a:a;
+  const a=g.add(1-s,'gem',2,0,y(2)),b=g.add(1-s,'gem',1,6,y(2));
+  const ally=g.add(s,'gem',1,3,y(7)),dead=g.add(1-s,'gem',2,6,y(4));dead.hp=0;
+  a.known=true;g.ward(b,12);
+  for(const x of [6,0,5]){
+   const p=g.players[s];p.hand[0]=60;p.mana=3;
+   assert.equal(g.place(s,0,false,x,y(7)),'');
+  }
+  assert.equal(ally.hp,3);assert.equal(a.hp,10);assert.equal(b.hp,1);assert.ok(!b.known);
+  const mine=g.add(s,'gem',60,0,y(7.99));g.hurt(mine,10);assert.equal(a.hp,10);
+  const moved=g.add(s,'gem',60,0,y(3));g.hurt(moved,10);assert.equal(a.hp,7);
+ }
+});
+test('CPU values immediate scouting and sabotage without consulting hidden crystal identities',()=>{
+ for(const id of [null,0,2]){
+  for(const candidate of [46,62,60,72]){
+   const {g,p}=tacticsBoard(1,[44,candidate],1,3);p.ready=g.t+1;g.random=()=>0;
+   const target=id===null?null:g.add(0,'gem',id,2,8);g.cpu(1);
+   assert.equal(g.troops(1)[0].id,target?candidate:44);
+   if(!target)continue;
+   if(candidate===60)assert.equal(target.hp,Math.max(0,cards[id].hp-2));
+   else assert.ok(target.known);
+  }
+ }
 });
 test('new targeting, shields and piercing obey allegiance and unit types',()=>{
  const g=new Game(),a=g.add(0,'unit',51,1,7),f=g.add(1,'unit',49,5,2),gem=g.add(0,'gem',2,4,8);

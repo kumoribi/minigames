@@ -30,6 +30,7 @@ test('能力の組み合わせは常時持つものだけに一致し、魔法�
   assert.deepEqual(matching('reach','first'),[50]);
   assert.deepEqual(matching('air','haste'),[45,81]);
   assert.deepEqual(matching('scout'),[3,46]);
+  assert.deepEqual(matching('stealth','haste'),[72]);
   assert.deepEqual(matching('stealth','lethal'),[39]);
   assert.deepEqual(matching('watch','air'),[]);
   for(const {key} of Guide.abilityOptions){
@@ -150,6 +151,8 @@ test('常時の偵察と発動時だけの偵察を区別し、同じ用語を�
     assert.doesNotMatch(Guide.rules(card),/undefined|null/);
   }
   assert.deepEqual(Guide.forCard(cards[76]),['air','bind']);
+  assert.deepEqual(Guide.forCard(cards[62]),['watch','recon','shield']);
+  assert.deepEqual(Guide.forCard(cards[72]),['haste','first','stealth','recon']);
   assert.deepEqual(Guide.forCard(cards[103]),['tired','sleep','bind']);
   assert.deepEqual(Guide.forCard(cards[0]),[]);
 });

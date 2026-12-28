@@ -13,7 +13,7 @@ const CardGuide=(()=>{
     stealth:['潜伏','攻撃準備まで敵から見えず、直接狙われない。','範囲攻撃は受ける。照明弾でも潜伏が解ける。'],
     lethal:['接死','通常攻撃で1以上のダメージを与えた敵ユニットを破壊。','晶石や本陣には効かない。盾で防がれたときは発動しない。'],
     regen:['再生','回復範囲の外でも6秒ごとに自身の耐久を1回復。','本陣や晶石の範囲回復と重なっても、1回の回復量は1。'],
-    scout:['偵察','半径2以内の敵晶石の正体を自動で見破る。','一度見破った晶石は離れても正体が分かる。召喚時や破壊時、魔法の偵察は、その時だけ効果文にある範囲を調べる。']
+    scout:['偵察','半径2以内の敵晶石の正体を自動で見破る。','一度見破った晶石は離れても正体が分かる。召喚時・晶石破壊時の偵察は距離を問わず、効果文の個数だけ見破る。魔法は指定範囲内のみ。']
   };
   const states={
     shield:['盾','残り回数分、ダメージを防ぐ。','有効時間が切れると消える。盾を無視する攻撃や破壊は防げない。'],
@@ -33,9 +33,9 @@ const CardGuide=(()=>{
     103:['tired','sleep','bind'],104:['reach'],105:['link'],108:['shield'],
     110:['stealth','recon'],116:['air','bind']
   };
-  const terms={...abilities,...states,recon:['偵察','発動時に範囲内の敵晶石の正体を見破る。']};
+  const terms={...abilities,...states,recon:['偵察','発動時に対象の敵晶石の正体を見破る。']};
   const keys=Object.keys(abilities);
-  const triggered={ward:'shield',wave:'shield',cold:'bind',recon:'recon'};
+  const triggered={ward:['shield'],wave:['shield'],cold:['bind'],recon:['recon'],reconAll:['recon'],reconWard:['recon','shield']};
   const abilityOptions=keys.map(key=>({key,name:abilities[key][0]}));
   function nativeKeys(card){
     if(card.spell)return [];
@@ -50,9 +50,10 @@ const CardGuide=(()=>{
     if(card.spell)return spells[card.id]||[];
     const list=nativeKeys(card);
     for(const event of [card.enter,card.death,card.rune]){
-      const key=triggered[event];
-      if(!key||list.includes(key)||(key==='recon'&&list.includes('scout')))continue;
-      list.push(key);
+      for(const key of triggered[event]||[]){
+        if(list.includes(key)||(key==='recon'&&list.includes('scout')))continue;
+        list.push(key);
+      }
     }
     return list;
   }
