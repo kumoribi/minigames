@@ -948,3 +948,68 @@ test('super can read a visible activation plus relocation even when the crystal 
  wait(.85);assert.equal(g.stack.at(-1).id,29);wait(1.1);
  assert.equal(p.base.hp,30);assert.equal(gem.hp,0);assert.equal(gem.y,7);
 });
+
+test('a moving target takes spell damage only on resolution, with the actual HP loss and cause',()=>{
+ const g=new Game(),wolf=g.add(0,'unit',1,2,6);
+ queue(g,1,9,wolf);
+ g.command(wolf,4,6);play(g,3.8);
+ assert.equal(wolf.hp,3);assert.ok(wolf.x>2);
+ assert.ok(!g.events.some(e=>e.spell));assert.ok(!g.history.some(e=>e.kind));
+ g.paused=true;g.advanceReal(4);assert.equal(wolf.hp,3);
+ play(g,.25);
+ const hit=g.events.find(e=>e.type==='hit');
+ assert.deepEqual([hit.spell,hit.caster,hit.value,hit.x,hit.y],[9,1,'−3',wolf.x,wolf.y]);
+ assert.ok(g.events.some(e=>e.type==='defeat'&&e.spell===9));
+ assert.match(g.history.find(e=>e.kind==='loss').text,/敵の雷撃で氷狼が倒れた/);
+});
+test('a shield, a counterspell and a lost target never create a false spell hit',()=>{
+ for(const kind of ['block','cancel','fizzle']){
+  const g=new Game(),u=g.add(0,'unit',2,2,6);
+  queue(g,1,9,u);
+  if(kind==='fizzle')g.hurt(u,u.hp);
+  else queue(g,0,kind==='cancel'?COUNTER:11,u);
+  play(g,4.2);
+  assert.ok(g.history.some(e=>e.kind===kind&&e.text.includes('雷撃')));
+  assert.ok(!g.events.some(e=>e.spell===9&&e.type==='hit'));
+  assert.equal(g.events.some(e=>e.spell===9),kind==='block');
+  if(kind==='block')assert.ok(g.events.some(e=>e.spell===9&&e.type==='block'));
+ }
+});
+test('poison retains its owner through delayed pulses and stops on leaving the area',()=>{
+ const g=new Game(),u=g.add(0,'unit',1,2,6);
+ u.hp=2;g.players[1].mana=8;
+ queue(g,1,24,u);g.t=g.stack[0].due;g.settle();
+ assert.equal(u.hp,2);
+ g.t++;g.poisonTick();assert.equal(u.hp,1);
+ u.x=5;g.t++;g.poisonTick();assert.equal(u.hp,1);
+ u.x=2;g.t++;g.poisonTick();
+ assert.equal(g.events.filter(e=>e.type==='hit'&&e.spell===24&&e.caster===1).length,2);
+ assert.ok(g.history.some(e=>e.kind==='loss'&&e.text.includes('敵の毒エリア')));
+});
+test('a destroyed explosive crystal, not the spell that triggered it, gets credit for the next kill',()=>{
+ const g=new Game(),gem=g.add(1,'gem',0,3,5),wolf=g.add(0,'unit',1,3,6);
+ queue(g,0,95,gem);g.t=g.stack[0].due;g.settle();
+ assert.equal(wolf.hp,0);
+ assert.ok(g.history.some(e=>e.kind==='loss'&&e.s===1&&e.text.includes('晶石噴火')));
+ assert.ok(g.history.some(e=>e.kind==='loss'&&e.s===0&&e.text.includes('爆裂スライムの晶石の自爆')));
+ assert.ok(!g.events.some(e=>e.key===wolf.key&&e.spell===95));
+});
+test('public impact events and history conceal stealth units and unidentified crystals',()=>{
+ const g=new Game(),gem=g.add(1,'gem',1,3,5),shade=g.add(1,'unit',39,3,6);
+ queue(g,0,95,gem);g.t=g.stack[0].due;g.settle();
+ assert.equal(gem.hp,0);assert.ok(shade.hp<shade.max);
+ assert.ok(!g.events.some(e=>e.key===shade.key));
+ assert.ok(!g.history.some(e=>e.text.includes(cards[39].name)||e.text.includes(cards[1].name)));
+ assert.ok(g.events.filter(e=>e.key===gem.key).every(e=>e.id===null));
+ assert.ok(g.history.some(e=>e.kind==='loss'&&e.text.includes('晶石が破壊')));
+});
+test('collapse records both armies including own stealth, excluding the opponent’s hidden units',()=>{
+ const g=new Game(),allies=[g.add(0,'unit',1,1,6),g.add(0,'unit',39,2,6)];
+ const foe=g.add(1,'unit',2,3,3),hidden=g.add(1,'unit',39,5,4),gem=g.add(0,'gem',2,3,7);
+ g.players[1].mana=8;queue(g,1,COLLAPSE);g.t=g.stack[0].due;g.settle();
+ assert.equal(gem.hp,gem.max);assert.equal(hidden.hp,0);
+ assert.deepEqual(g.events.filter(e=>e.type==='defeat'&&e.spell===COLLAPSE).map(e=>e.key),[...allies,foe].map(u=>u.key));
+ assert.equal(g.history.filter(e=>e.kind==='loss'&&e.text.includes('敵の大崩壊')).length,3);
+ for(let i=0;i<70;i++)g.log(0,String(i));
+ assert.equal(g.history.length,60);assert.equal(g.history.at(-1).text,'10');
+});

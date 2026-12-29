@@ -406,8 +406,8 @@ header>*{flex-shrink:0}
 #stack div{min-width:0;text-align:center;padding:1px 8px;border-radius:5px;background:#081627;white-space:nowrap}
 #stack span,#stack small{display:block;overflow:hidden;text-overflow:ellipsis}
 #stack small{font-size:11px;color:#e6e7f0}
-#stack div:first-child{background:#123255;box-shadow:inset 0 -2px #75d8f9}
-#stack div:first-child.red{background:#492535;box-shadow:inset 0 -2px #ff927c}
+#stack div:first-child{background:#123255}
+#stack div:first-child.red{background:#492535}
 #stack div:not(:first-child){opacity:.85}
 #stack em{display:none;font-style:normal}
 #tax{color:#281605;background:linear-gradient(#ffde91,#ff994b);padding:0 5px}
@@ -531,8 +531,8 @@ header>*{flex-shrink:0}
 #titleScreen :focus-visible{outline:3px solid white;outline-offset:3px}
 @media(hover:hover){#titleScreen :is(button,a):hover{filter:brightness(1.14)}}
 #titleScreen button:active{transform:translateY(1px);filter:brightness(1.2)}
-#panel[open]:not(:has(#level)){display:flex;flex-direction:column;overflow:hidden}
-#panel:not(:has(#level)) #content{overflow-y:auto;overscroll-behavior:contain;padding-right:4px}
+#panel[open]:not(:has(#level)),#panel[open]:has(#battleLog){display:flex;flex-direction:column;overflow:hidden}
+#panel:not(:has(#level)) #content,#panel:has(#battleLog) #content{overflow-y:auto;overscroll-behavior:contain;padding-right:4px}
 #panel:has(#level) h2{text-align:center}
 #levelTip{color:#b7dff7;font-size:13px}
 #panel #close,#toTitle{border-color:#7389aa}
@@ -574,4 +574,24 @@ header>*{flex-shrink:0}
 @media(max-width:680px),(max-height:540px){
  #titleScreen::after{inset:6px}
  #home{left:max(10px,env(safe-area-inset-left));top:max(10px,env(safe-area-inset-top))}
+}
+
+/* Cast progress and a tappable outcome share the existing header. */
+#stack div{position:relative;padding-bottom:4px;box-shadow:inset 0 -3px #0006}
+#stack span{font-weight:800}
+#stack i{position:absolute;left:0;bottom:0;height:3px;background:currentColor;border-radius:3px}
+header:has(#recap:not([hidden])) .brand{display:none}
+#recap{flex:1 1 auto;min-width:0;max-width:540px;height:100%;min-height:0;padding:0 4px;
+  background:#081525;border-inline:2px solid currentColor;border-radius:4px;
+  font-size:clamp(11px,3vw,14px);line-height:1.26;white-space:normal;overflow:auto}
+#panel:has(#battleLog) #close{flex-shrink:0}
+#battleLog{grid-column:1/-1;border:1px solid #526881;border-radius:9px;margin:6px 0 12px;background:#07182e}
+#battleLog summary{cursor:pointer;padding:10px;color:#ffe2a7;min-height:44px;font-weight:700}
+#battleLog ol{max-height:clamp(76px,min(40dvh,90dvh - 196px),300px);overflow-y:auto;overscroll-behavior:contain;list-style:none;padding:0 10px;margin:0}
+#battleLog li{padding:6px 0;border-top:1px solid #283e54;font-size:13px;line-height:1.55}
+#battleLog span{font-variant-numeric:tabular-nums;color:#adc4da;margin-right:8px}
+#battleLog b{margin-right:8px}
+@media(max-width:410px){
+  header:has(#recap:not([hidden])){padding:0 2px;gap:2px}
+  header:has(#recap:not([hidden])) time{font-size:14px}
 }

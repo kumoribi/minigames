@@ -231,17 +231,21 @@ function spellTarget(e){
   if(e.id===COLLAPSE)return '両軍の全ユニット';
   return c.kind;
 }
+function castingTime(e){
+  const remain=Math.max(0,Math.ceil((e.due-game.t)*20-1e-8)/10);
+  return remain?remain.toFixed(1)+'秒':'待機';
+}
 function castingQueue(){
   const stack=game.stack;
   return stack.slice(-3).reverse().map((e,i)=>{
-    const remain=Math.max(0,Math.ceil((e.due-game.t)*20-1e-8)/10);
-    const time=remain?remain.toFixed(1)+'秒':'待機';
+    const time=castingTime(e);
     const next=stack[stack.length-2];
     const tail=!i&&next?'<em>'+(next===e.parent?'':' · 次 '+cards[next.id].name)+
       (stack.length>2?' ＋'+(stack.length-2):'')+'</em>':'';
     const more=i===2&&stack.length>3?' ＋'+(stack.length-3):'';
-    return '<div class="'+(e.s?'red':'blue')+'"><span>'+(e.s?'敵':'自')+'　'+cards[e.id].name+'　'+time+
-      '</span><small>'+(e.paid?'支払済 ':'')+spellTarget(e)+tail+more+'</small></div>';
+    const progress=Math.min(100,Math.max(0,Math.floor((game.t-e.at)/(e.due-e.at)*100)));
+    return '<div class="'+(e.s?'red':'blue')+'"><span>'+(e.s?'敵':'自')+' 詠唱　'+cards[e.id].name+'　'+time+
+      '</span><small>'+(e.paid?'支払済 ':'')+spellTarget(e)+tail+more+'</small><i style="width:'+progress+'%"></i></div>';
   }).join('');
 }
 function cardProblem(c){
@@ -290,9 +294,22 @@ function dashboard(c){
   const artId=c?.id??8;
   $('#portrait').innerHTML='<canvas data-art="'+artId+'" width="120" height="120"></canvas>';
   Decks.repaint();
-  $('#history').innerHTML=game.history.length?game.history.map(e=>
+  $('#history').innerHTML=historyMarkup(game.history.slice(0,5));
+}
+function historyMarkup(entries){
+  return entries.length?entries.map(e=>
     '<li><span>'+Math.floor(e.time/60)+':'+String(e.time%60).padStart(2,'0')+'</span><b class="'+(e.s?'red':'blue')+'">'+(e.s?'敵軍':'自軍')+'</b>'+e.text+'</li>').join(''):
     '<li>相手の本陣を破壊するか、山札切れに追い込むと勝利。</li>';
+}
+// Keep the most useful recent outcome visible even when a resolution follows it.
+function recentOutcome(){
+  let best=null,score=0;
+  for(const e of game.history){
+    if(game.t-e.at>2)break;
+    const priority=e.kind==='loss'?(e.s?4:e.spell?6:5):e.kind==='cancel'||e.kind==='fizzle'?3:e.kind==='block'?2:e.kind==='damage'?1:0;
+    if(priority>score){best=e;score=priority}
+  }
+  return best;
 }
 function sync(){
   const p=game.players[0],m=Math.floor(p.mana),cap=game.cap(0);
@@ -341,12 +358,14 @@ function sync(){
   const issue=(drop&&deploymentIssue(info,drop))||cardProblem(info);
   const canReply=incoming&&p.hand.some(id=>cards[id]?.response&&cards[id].cost<=m);
   const feedback=now<until,warning=feedback?problem:!!issue;
+  const outcome=recentOutcome();
   const tip=drag?.moved&&spell?dragHelp(spell):
     drop?issue||(mode?'自陣に晶石化':home(0,drop.y)?'自陣に召喚':'中立エリアに速攻召喚'):
     feedback?message:forming?(held?cards[held.id].name+' → 光る範囲の空き位置へ':'青の味方か晶石を選び、空き位置へ。完了で戻る'):
     issue||(source?'移設先の空き位置を選択':aim?'範囲を確認 · 空振りでも消費':
     info?(mode?'晶石化 · 耐久'+info.hp+' · '+info.crystal:info.spell?info.seconds+'秒 · '+info.info:info.info):
     selected?describePlan(selected):canReply?'緑枠の魔法で対応できます':
+    top&&outcome?.kind==='loss'?(outcome.s?'敵軍':'自軍')+'｜'+outcome.text:
     game.t===0?collection.active.name+' · 自陣に召喚 · 速攻は中央も可':game.paused?'停止中 · 味方→敵で攻撃予約':'味方を選択して移動・防衛・攻撃');
   const cooldown=secondsLeft(p.swapAt-game.t);
   const count=p.hand.filter(id=>id!=null).length;
@@ -355,10 +374,16 @@ function sync(){
   const gems=game.gems(0).length,bonus=Math.round(game.manaBonus(0)*100),growth=game.capWait();
   const rival=game.players[1],rivalCount=rival.hand.filter(id=>id!=null).length;
   const queue=castingQueue(),nextTarget=game.queuedTarget(selected);
-  const code=[queue,warning,canReply,feedback,game.troops(0).length,rivalCount,Math.floor(rival.mana),rival.deck.length,rival.grave.length,p.deck.length,p.grave.length,gems,bonus,growth,draw,count,game.canRedraw(0),game.beforeStart,cooldown,forming,game.canArrange(),t,wait,cap,Math.floor(p.mana*20),game.paused,nextTarget?.key,game.players[0].base.hp,game.players[1].base.hp,tip,mode,selected?.key,selected?.guard,pick,freeze,!!aim].join('|');
+  const recap=queue?null:outcome;
+  const code=[queue,recap?.text,recap?.s,warning,canReply,feedback,game.troops(0).length,rivalCount,Math.floor(rival.mana),rival.deck.length,rival.grave.length,p.deck.length,p.grave.length,gems,bonus,growth,draw,count,game.canRedraw(0),game.beforeStart,cooldown,forming,game.canArrange(),t,wait,cap,Math.floor(p.mana*20),game.paused,nextTarget?.key,game.players[0].base.hp,game.players[1].base.hp,tip,mode,selected?.key,selected?.guard,pick,freeze,!!aim].join('|');
   if(code===stamp)return;
   stamp=code;
   $('#stack').hidden=!queue;
+  $('#recap').hidden=!recap;
+  if(recap){
+    const txt=(recap.s?'敵軍':'自軍')+'｜'+recap.text;
+    if($('#recap').textContent!==txt){$('#recap').textContent=txt;$('#recap').className=recap.s?'red':'blue'}
+  }
   if(queue!==sync.queue){$('#stack').innerHTML=queue;sync.queue=queue}
   $('#tax').hidden=top?.id!==TAX||top.s!==1||!!top.paid;
   $('#editDeck').hidden=!game.beforeStart;
@@ -487,23 +512,7 @@ function draw(){
     if(fill){ctx.fillStyle=fill;ctx.fill()}
     ctx.strokeStyle=stroke;ctx.lineWidth=1.6;ctx.stroke();
   }
-  const targets=new Map();
-  for(const e of game.stack){
-    const color=e.s?'#ff365e':'#0096ff';
-    const mark=(p,r)=>circle(p,r,color+'29',color);
-    const target=e.target||e.source;
-    if((target?.s&&target.hidden)||target?.hp===0)continue;
-    if(target)targets.set(target,color);
-    if(cards[e.id].radius)mark(e,cards[e.id].radius);
-    else if(e.target?.hp>0)mark(e.target,.55);
-    else if(e.source)mark(e,.45);
-    else if(e.id===115||e.id===116){
-      for(const u of visible)if(u.type==='unit'&&(e.id===115?u.s===e.s&&[MINION,21].includes(u.id):u.s!==e.s&&Battle.flying(u)))mark(u,.49);
-    }
-    else if(e.id===COLLAPSE||e.id===13){
-      for(const u of visible)if(u.type==='unit'&&(e.id===COLLAPSE||e.s!==u.s))mark(u,.49);
-    }
-  }
+  const targets=MagicFX.telegraph(visible);
   for(const z of game.zones){
     const r=cards[POISON].radius,x=X(z.x),y=Y(z.y);
     circle(z,r,'#8620af55','#f4bdff');
@@ -547,6 +556,8 @@ function draw(){
     for(const u of visible)if(!u.s&&u.type!=='unit'&&u.muted<=game.t)
       circle(u,u.type==='gem'?2:1,'#00b57438','#92ffd6');
   }
+  // Spell effects stay on the impact frame during a tactical pause.
+  for(const e of fx)if(e.spell)e.born=now-(game.t-e.at)*2000;
   fx=fx.filter(e=>now-e.born<800);
   const plans=new Map();
   for(const u of visible){
@@ -601,6 +612,7 @@ function draw(){
     }
   }
   for(const e of fx){
+    if(e.spell&&MagicFX.impact(e,(now-e.born)/800))continue;
     if(e.type==='strike'&&e.from?.id===5&&poses.naturalWidth&&!reduced.matches){
       DuelArt.breath(ctx,X(e.from.x),Y(e.from.y),X(e.x),Y(e.y),size,e.flip??!!e.from.s,now-e.born);
     }else if(e.type==='strike'&&DuelArt.frames.has(e.from?.id)){
@@ -609,6 +621,7 @@ function draw(){
         size,now-e.born,cards[id].range>1,palette[id]);
     }else CombatView.effect(e);
   }
+  MagicFX.badges(visible);
   // Bars and state icons are painted over particles, including on adjacent cells.
   for(const u of visible){
     const {x,y}=u.screen,base=u.type==='base';
@@ -650,20 +663,25 @@ function draw(){
     const cell=e.x+','+e.y;
     if(!stacks.has(cell))stacks.set(cell,new Map());
     const group=stacks.get(cell);
-    const previous=group.get(e.type);
-    if(previous&&previous.key===e.key&&e.type==='hit')group.set(e.type,{...e,value:'−'+(+previous.value.slice(1)+ +e.value.slice(1))});
-    else group.set(e.type,e);
+    const key=e.type==='hit'?'hit:'+e.spell+':'+e.caster:e.type;
+    const previous=group.get(key);
+    if(previous&&previous.key===e.key&&e.type==='hit')group.set(key,{...e,value:'−'+(+previous.value.slice(1)+ +e.value.slice(1))});
+    else group.set(key,e);
   }
   for(const group of stacks.values()){
     if(group.has('blast'))group.delete('reveal');
     const rows=[...group.values()].slice(-3);
+    const magic=rows.some(e=>e.spell);
     for(const [row,e] of rows.entries()){
       const k=(now-e.born)/800,x=X(e.x),y=Y(e.y);
       ctx.globalAlpha=Math.min(1,(1-k)*2);
       const color=e.type==='spell'?'#f6c7ff':e.type==='heal'?'#73ffc4':e.type==='hit'?'#ffdc99':'#fff1a3';
-      const py=Math.max(10+(rows.length-1)*14,y+size*.24-(reduced.matches?0:k*10))-row*14;
-      const pad=Math.min(50,e.value.length*7+3);
-      label(e.value,Math.max(pad,Math.min(w-pad,x)),Math.max(10,Math.min(h-9,py)),color,13);
+      const drift=reduced.matches?0:k*10;
+      const py=magic?y+(y>h-size*.6-10?-.61:.61)*size-row*15-drift:
+        Math.max(10+(rows.length-1)*14,y+size*.24-drift)-row*14;
+      const text=e.spell===POISON&&e.type==='hit'?'毒 '+e.value:e.value;
+      const pad=Math.min(65,text.length*7+3);
+      label(text,Math.max(pad,Math.min(w-pad,x)),Math.max(10,Math.min(h-9,py)),color,13);
       ctx.globalAlpha=1;
     }
   }
@@ -966,7 +984,7 @@ function showTitle(){
 $('#prepare').onclick=()=>panel();
 $('#titleEdit').onclick=Decks.build;
 $('#titleHelp').onclick=()=>panel(true);
-function panel(help=false){
+function panel(help=false,showHistory=false){
   $('#gravePanel').close();
   const fromTitle=!game,end=!fromTitle&&game.result!==null;
   resume=!fromTitle&&!game.paused;
@@ -991,7 +1009,7 @@ function panel(help=false){
     '<b>⑤ 正体を見破る</b><p>晶石は元の耐久と特性を保ちます。偵察か固有特性の発動で正体が判明します。共通の範囲回復では正体は分かりません。</p>'+
     '<p>月輪の梟を手札から召喚すると全敵晶石を偵察。磁鉄の兵士と夜霧の斥候は、未偵察のうち最も近い1個を見破ります。晶石が壊れたときは、野駆けの兎なら最寄りの未偵察1個、夜霧の斥候ならすべてを偵察します。いずれも距離制限はありません。梟の常時偵察は半径2です。</p>'+
     '<p>坑道の妖精は召喚時に最寄りの敵晶石1個に2ダメージ。召喚位置をドラッグで選ぶと、偵察対象に水色、攻撃対象に橙色の輪が出ます。距離が同じなら先に置かれた晶石が対象です。</p>'+
-    '<b>⑥ 魔法を使う</b><p>紫枠が魔法、金枠がモンスターです。魔法は晶石化できません。手札から盤面へドラッグし、離すと詠唱開始。開始時にマナを支払い、速攻は1秒、通常は4秒、大崩壊は6秒。画面上部に詠唱中の魔法・残り秒数・対象を表示します。詠唱中も移動・攻撃は進みます。後から唱えた魔法から解決し、対象が消えると不発です。直前の敵魔法に使える呪文破棄・魔力徴収は緑枠と「対応」が目印です。手札からドラッグ、または選んで「発動」。徴収にはマナ欄の「◆2 支払」で応じます。自分の魔法が不発になったときは手札の上で理由を確認できます。瞬間移動は味方を選んで空き位置へ。盤外で離すと取消。単体は緑の円が対象を追い、範囲は橙色（毒は紫色）の円で表示します。大突風と大崩壊は「発動」か盤面のどこでも使えます。大崩壊は味方も含めた対象を赤い円で示します。火球・引力・毒エリアは盤面の好きな地点で発動でき、空振りでもカードとマナを消費します。移設はカードを選んで自分の晶石を敵陣を含む空き位置へドラッグ。前借りは盤面のどこでも使えます。タップ操作では単体は対象を指定、範囲は着弾点を選んで「発動」。移設は晶石と移設先を順に指定し、前借りは「発動」で確定します。</p>'+
+    '<b>⑥ 魔法を使う</b><p>紫枠が魔法、金枠がモンスターです。魔法は晶石化できません。手札から盤面へドラッグし、離すと詠唱開始。開始時にマナを支払い、速攻は1秒、通常は4秒、大崩壊は6秒。画面上部に詠唱中の魔法・残り秒数・対象を表示します。敵の詠唱は赤、自軍は青です。照準は対象を追い、範囲の円は着弾地点に残ります。連鎖雷・晶石噴火の範囲は対象と一緒に移動します。円の縁と上のバーが満ちると発動します。「待機」は後から唱えた魔法の解決待ちです。上部に出た撃破理由をタップするか、メニューの「戦闘履歴」から直近60件を確認できます。詠唱中も移動・攻撃は進みます。後から唱えた魔法から解決し、対象が消えると不発です。直前の敵魔法に使える呪文破棄・魔力徴収は緑枠と「対応」が目印です。手札からドラッグ、または選んで「発動」。徴収にはマナ欄の「◆2 支払」で応じます。自分の魔法が不発になったときは手札の上で理由を確認できます。瞬間移動は味方を選んで空き位置へ。盤外で離すと取消。単体は緑の円が対象を追い、範囲は橙色（毒は紫色）の円で表示します。大突風と大崩壊は「発動」か盤面のどこでも使えます。大崩壊は味方も含めた対象を赤い円で示します。火球・引力・毒エリアは盤面の好きな地点で発動でき、空振りでもカードとマナを消費します。移設はカードを選んで自分の晶石を敵陣を含む空き位置へドラッグ。前借りは盤面のどこでも使えます。タップ操作では単体は対象を指定、範囲は着弾点を選んで「発動」。移設は晶石と移設先を順に指定し、前借りは「発動」で確定します。</p>'+
     '<p>「盾」は防護の残り回数と秒数、「封」は遮断の残り秒数。再使用で時間と回数を更新します。魔法で直接本陣を攻撃することはできません。大突風・突風・引力は障害物の手前で止まります。停止中も魔法を使えます。</p><p>巨大化はミニオンにも使え、自爆の威力も上がります。金の↑が強化の印です。毒エリアは敵味方のモンスターとミニオンに有効。黄色い縁が残り時間です。範囲を離れるとダメージを受けません。</p>'+
     '<p>大崩壊と祭壇は盾を無視し、破壊時能力が発動します。大崩壊は全ユニットを同時に破壊し、自爆などの後に分裂します。晶石・本陣にも自爆は届きます。祭壇は味方1体（ミニオン・子スライムも可）に重ねます。黒の祭壇で上限を超えたマナは使うまで残り、上限を下回ると自然回復が再開。赤の祭壇は使用後の空き枠に最大2枚引きます。満杯から使うと1枚です。</p>'+
     '<b>⑦ 山札と墓地</b><p>40枚から初手7枚。両軍とも開戦から2分までは10秒ごと、その後は20秒ごとに1枚補充します。手札が7枚ならその回は見送り。8分間の定期補充は最大30枚で、ほかに山札を使わなければ3枚残ります。空の山札から引くと敗北、両軍同時なら引き分けです。30秒ごとに1枚を山札の底へ戻して無料交換できます。使用済みの魔法と破壊されたカードは墓地へ。ミニオン、子スライム、初期配置の駒は消滅します。墓地を見ても時間は進みます。墓地魔法を選択し「墓地選択」から対象をタップして詠唱。復活には本陣の隣の空きが必要です。回収・退避は解決時に手札が満杯なら不発です。詠唱中に対象が墓地を離れると、そのカードには効きません。</p>'+
@@ -1001,6 +1019,7 @@ function panel(help=false){
     '<p>停止中も配置・指示ができます。別タブに移ると停止します。攻撃前にユニットが身構えます。端末のモーション軽減設定で動きを抑えられます。デッキと編集中の内容はこのブラウザに自動保存します。対戦は保存されず、再読み込みでタイトルに戻ります。</p>':
     '<h2>'+ (end?['勝利！','敗北','引き分け'][game.result]:fromTitle?'対戦準備':'晶石戦記')+'</h2>'+
     (end?'<p>'+game.reason+'</p><p>本陣の耐久　自軍 '+game.players[0].base.hp+' ／ 敵軍 '+game.players[1].base.hp+'</p>':'')+
+    (fromTitle?'':'<details id="battleLog"'+(showHistory?' open':'')+'><summary>戦闘履歴（直近60件）</summary><ol>'+historyMarkup(game.history)+'</ol></details>')+
     '<label>開始時の盤面<select id="opening"><option>本陣のみ（マナ3）</option><option>前線から（晶石3個・2体）</option></select></label><br>'+
     '<label>CPUの強さ<select id="level">'+Battle.levels.map(l=>'<option>'+l.name+'</option>').join('')+'</select></label><p id="levelTip" aria-live="polite"></p>'+
     '<button id="new">'+(fromTitle?'盤面へ進む':'新しい対戦を準備')+'</button>'+
@@ -1020,6 +1039,7 @@ function panel(help=false){
 }
 $('#close').onclick=()=>$('#panel').close();
 $('#panel').onclose=()=>{if(game&&resume&&!document.hidden)game.paused=false;resume=false};
+$('#recap').onclick=()=>panel(false,true);
 $('#menu').onclick=()=>panel();$('#help').onclick=()=>panel(true);
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&game){game.paused=true;resume=false;abortDrag({})}});
 let previousPaint=0,frameId=0;
@@ -1037,12 +1057,14 @@ function frame(ts){
   for(const e of game.events.splice(0)){
     if(e.reason&&!e.s)note(e.value+' · '+e.reason,true);
     const flip=DuelArt.cue(game.units,e,game.t);
-    fx.push({...e,born:now,flip});
+    fx.push({...e,at:game.t,born:now,flip});
+    dirty=true;
   }
   fx=fx.slice(-32);sync();
   const view=[game.serial,game.t,selected?.key,selected?.guard,pick,mode,selected?.order?.target?.key,selected?.order?.x,selected?.order?.y].join('/');
-  if(dirty||drag||fx.length||view!==frame.view||frame.wasMoving){
-    draw();frame.view=view;dirty=false;frame.wasMoving=!!drag||fx.length>0;
+  const animating=fx.some(e=>!e.spell||!game.paused);
+  if(dirty||drag||animating||view!==frame.view||frame.wasMoving){
+    draw();frame.view=view;dirty=false;frame.wasMoving=!!drag||animating;
   }
   frameId=requestAnimationFrame(frame);
 }
