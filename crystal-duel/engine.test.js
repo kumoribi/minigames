@@ -1013,3 +1013,107 @@ test('collapse records both armies including own stealth, excluding the opponent
  for(let i=0;i<70;i++)g.log(0,String(i));
  assert.equal(g.history.length,60);assert.equal(g.history.at(-1).text,'10');
 });
+
+function surround(g,s,n=5){
+ const y=s?0:9,front=s?1:8;
+ return [[3,front],[2,y],[4,y],[2,front],[4,front]].slice(0,n).map(([x,y])=>g.add(1-s,'unit',2,x,y));
+}
+function resolveTop(g){
+ g.t=g.stack.at(-1).due;g.settle();
+}
+function checkFormation(g){
+ const {W,H,GAP}=require('./engine.js');
+ const living=g.units.filter(u=>u.hp>0);
+ for(const [i,u] of living.entries()){
+  assert.ok(u.x>=0&&u.x<=W-1&&u.y>=0&&u.y<=H-1);
+  for(const v of living.slice(i+1))assert.ok(Math.hypot(u.x-v.x,u.y-v.y)>=GAP-1e-7,
+    'overlap '+u.key+' with '+v.key);
+ }
+}
+test('resurrection opens only the required places in a siege on either side, without damage',()=>{
+ for(const s of [0,1])for(const [id,n,count] of [[REVIVE,5,1],[119,5,1],[RAISE,5,3],[RAISE,4,3],[RAISE,2,3]]){
+  const g=new Game(),p=g.players[s],enemies=surround(g,s,n);
+  const before=enemies.map(u=>({...u})),chosen=[1,0,3].slice(0,count).map(id=>({id}));
+  p.grave.push(...chosen);
+  assert.equal(fromGrave(g,s,id,chosen),'');
+  g.advanceReal(6);assert.deepEqual(enemies,before);assert.equal(g.events.length,0);
+  resolveTop(g);
+  const army=g.troops(s);
+  assert.deepEqual(army.map(u=>u.card),chosen.map(x=>x.id));
+  assert.equal(army[0].hp,cards[1].hp+(id===119?2:0));
+  assert.ok(army.every(u=>Math.hypot(u.x-p.base.x,u.y-p.base.y)<1.42));
+  assert.ok(chosen.every(x=>!p.grave.includes(x)));
+  const dist=u=>Math.hypot(u.x-p.base.x,u.y-p.base.y);
+  assert.equal(enemies.filter((u,i)=>dist(u)>dist(before[i])).length,Math.max(0,count+n-5));
+  assert.ok(enemies.every((u,i)=>u.hp===before[i].hp&&u.next===before[i].next));
+  assert.ok(g.history.some(e=>e.text.includes(count+'/'+count+'体復活')));
+  checkFormation(g);
+ }
+});
+test('friendly and crystal blockers stay put, including a hostile crystal and a packed escape route',()=>{
+ for(const s of [0,1]){
+  const g=new Game(),p=g.players[s],y=s?0:9,d=s?1:-1,entries=[0,1,3].map(id=>({id}));
+  const fixed=[g.add(s,'unit',1,2,y),g.add(s,'gem',2,4,y),g.add(1-s,'gem',2,2,y+d),
+    g.add(s,'gem',3,4,y+d),g.add(1-s,'unit',2,3,y+d),g.add(s,'unit',5,3,y+2*d)];
+  const before=fixed.map(u=>({...u}));
+  p.grave.push(...entries);assert.equal(fromGrave(g,s,RAISE,entries),'');resolveTop(g);
+  assert.deepEqual(fixed,before);
+  const army=g.troops(s).filter(u=>!fixed.includes(u));
+  assert.equal(army.length,3);assert.ok(army.every(u=>require('./engine.js').home(s,u.y)));
+  checkFormation(g);
+ }
+});
+test('a counter prevents displacement, a newly open place is used instead, and a late siege is handled',()=>{
+ for(const mode of ['cancel','leave','arrive']){
+  const g=new Game(),p=g.players[0],entry={id:1},foes=surround(g,0,mode==='arrive'?4:5);
+  p.grave.push(entry);assert.equal(fromGrave(g,0,REVIVE,[entry]),'');
+  if(mode==='cancel')queue(g,1,COUNTER);
+  if(mode==='leave')foes[0].y=5;
+  if(mode==='arrive')foes.push(g.add(1,'unit',2,4,8));
+  resolveTop(g);
+  assert.equal(g.events.filter(e=>e.type==='shift').length,mode==='arrive'?1:0);
+  assert.equal(p.grave.includes(entry),mode==='cancel');
+  assert.equal(g.troops(0).length,mode==='cancel'?0:1);
+  checkFormation(g);
+ }
+});
+test('capacity is checked before paying and the surviving selection keeps its order on a partial revival',()=>{
+ const g=new Game(),p=g.players[0],entries=[1,0,3].map(id=>({id}));
+ p.grave.push(...entries);
+ for(let i=0;i<6;i++)g.add(0,'unit',2,i,6);
+ assert.equal(fromGrave(g,0,RAISE,entries),'');
+ assert.equal(fromGrave(g,1,EXILE,[entries[0]]),'');resolveTop(g);
+ g.add(0,'unit',2,0,5);g.add(0,'unit',2,1,5);
+ assert.match(fromGrave(g,0,RAISE,entries.slice(1)),/上限9体.*1体まで/);
+ assert.equal(p.mana,6);assert.equal(p.hand[0],RAISE);
+ resolveTop(g);assert.equal(g.troops(0).length,9);
+ assert.equal(g.troops(0).at(-1).card,0);assert.ok(p.grave.includes(entries[2]));
+ assert.deepEqual(p.exile,[1]);assert.match(g.history[0].text,/1\/3体復活.*墓地.*上限9体/);
+ assert.match(fromGrave(g,0,REVIVE,[entries[2]]),/上限9体/);
+ assert.equal(p.mana,6);checkFormation(g);
+});
+test('an entirely occupied home does not spend a resurrection or move any crystals',()=>{
+ const g=new Game(),p=g.players[0],entry={id:1};p.grave.push(entry);
+ // Fill the home rows with stationary crystals and allies, with opponents fenced in.
+ for(let y=9;y>=7;y--)for(let x=0;x<7;x++){
+  if(x===3&&y===9)continue;
+  if(y===7)g.add(0,'unit',2,x,y);
+  else if(g.gems(0).length<4)g.add(0,'gem',2,x,y);
+  else if(g.gems(1).length<4)g.add(1,'gem',2,x,y);
+  else g.add(1,'unit',2,x,y);
+ }
+ const before=g.units.map(u=>({...u}));
+ assert.match(fromGrave(g,0,REVIVE,[entry]),/自陣の空き不足/);
+ assert.equal(p.mana,6);assert.equal(p.hand[0],REVIVE);
+ assert.deepEqual(p.grave,[entry]);assert.deepEqual(g.units,before);assert.equal(g.stack.length,0);
+});
+test('a cramped formation can fit three revivals by leaving an enemy in place',()=>{
+ const g=new Game(),entries=[0,1,3].map(id=>({id}));
+ for(const [x,y] of [[.5,9],[4,6.5],[6,8.25],[5,7.25],[6,7],[3,7.2]])g.add(0,'unit',2,x,y);
+ for(const [x,y] of [[4,9],[2.2,8],[1.5,6.5]])g.add(1,'unit',2,x,y);
+ for(const [x,y] of [[2,9],[0,6.5],[1.25,8]])g.add(0,'gem',2,x,y);
+ g.add(1,'gem',2,.3,7.75);
+ g.players[0].grave.push(...entries);
+ assert.equal(fromGrave(g,0,RAISE,entries),'');resolveTop(g);
+ assert.equal(g.troops(0).length,9);checkFormation(g);
+});

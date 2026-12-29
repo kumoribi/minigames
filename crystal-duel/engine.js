@@ -25,6 +25,7 @@ const Battle = (() => {
   const EXTRA_DRAWS={[RED]:2,99:2,106:1,111:2,112:5};
   const COUNTER=29,TAX=30,BLINK=31,RESCUE=32,BIND=33;
   const REVIVE=34,RECLAIM=35,EXILE=36,RECYCLE=37,RAISE=38,MILL=41,SPRING=42;
+  const isRevival=id=>id===REVIVE||id===RAISE||id===119;
   const POISON_INTERVAL=1, POISON_DURATION=6;
   const spells=[
     ['雷撃',1,'敵単体','敵1体に5ダメージ'],
@@ -50,11 +51,11 @@ const Battle = (() => {
     {id:BLINK,name:'瞬間移動',cost:1,kind:'転送',info:'味方1体を盤面の空き位置へ転送'},
     {id:RESCUE,name:'退避',cost:1,kind:'味方',info:'戦場の味方モンスターカード1枚を手札に戻す'},
     {id:BIND,name:'時間拘束',cost:2,kind:'敵単体',info:'敵1体の行動を6秒間停止'},
-    {id:REVIVE,name:'死者蘇生',cost:4,kind:'墓地',limit:1,info:'自分の墓地のモンスター1体を本陣のそばに復活'},
+    {id:REVIVE,name:'死者蘇生',cost:4,kind:'墓地',limit:1,info:'墓地のモンスター1体を本陣付近に復活。混雑時は敵を押し出す'},
     {id:RECLAIM,name:'回収',cost:2,kind:'墓地',limit:1,info:'墓地からカード1枚を手札に戻す'},
     {id:EXILE,name:'墓荒らし',cost:1,kind:'敵墓地',limit:3,info:'相手の墓地から最大3枚を追放'},
     {id:RECYCLE,name:'再循環',cost:3,kind:'墓地',limit:5,info:'墓地から最大5枚を選び山札に混ぜる'},
-    {id:RAISE,name:'死霊術',cost:5,kind:'墓地',limit:3,info:'墓地からコスト2以下のモンスターを最大3体復活'},
+    {id:RAISE,name:'死霊術',cost:5,kind:'墓地',limit:3,info:'墓地からコスト2以下を最大3体、本陣付近に復活。混雑時は敵を押し出す'},
     {id:MILL,name:'忘却の潮',cost:3,kind:'山札',info:'敵の山札の上から最大4枚を墓地へ送る'},
     {id:SPRING,name:'晶脈の泉',cost:2,kind:'永続',info:'味方晶石1個に付与。マナ自然回復速度＋20％。重複不可'}
 
@@ -150,6 +151,56 @@ const Battle = (() => {
     return true;
   }
   const steps=[[0,-1],[0,1],[-1,0],[1,0],[-1,-1],[1,-1],[-1,1],[1,1]];
+  // Extra positions for a crowded base. Mirror the same search for either army.
+  const reserveSpots=[];
+  for(let y=0;y<=HOME_ROWS-.5;y+=.25){
+    for(let x=0;x<=W-1;x+=.25)reserveSpots.push({x,y});
+  }
+  const baseDistance=p=>Math.hypot(p.x-(W-1)/2,p.y);
+  reserveSpots.sort((a,b)=>baseDistance(a)-baseDistance(b));
+
+  // Find a short outward push that frees this spot without passing through a body.
+  function pushAside(base,spot,body,bodies){
+    const away=Math.atan2(body.y-base.y,body.x-base.x);
+    const dx=body.x-spot.x,dy=body.y-spot.y;
+    const gap=GAP*GAP-dx*dx-dy*dy;
+    let best=null;
+    for(let i=0;i<=12;i++){
+      const a=away+Math.ceil(i/2)*(i%2?1:-1)*Math.PI/12;
+      const vx=Math.cos(a),vy=Math.sin(a),dot=dx*vx+dy*vy;
+      // Intersect the ray with the minimum separation circle around the spawn.
+      const length=Math.sqrt(dot*dot+gap)-dot;
+      if(best&&length>=best.length-EPS)continue;
+      const x=body.x+length*vx,y=body.y+length*vy;
+      if(x<-EPS||x>W-1+EPS||y<-EPS||y>H-1+EPS)continue;
+      const end={x:clamp(x,W-1),y:clamp(y,H-1)};
+      if(clear(body,end,bodies,body))best={...end,length};
+    }
+    return best;
+  }
+
+  // Try the nearest group together so one central choice cannot consume two places.
+  function nearbyGroup(base,bodies,count){
+    const open=[];
+    for(const point of reserveSpots){
+      const p={x:point.x,y:base.s?point.y:H-1-point.y};
+      if(clear(p,p,bodies))open.push(p);
+    }
+    const group=[];
+    function choose(start,n){
+      if(!n)return true;
+      for(let i=start;i<=open.length-n;i++){
+        const p=open[i];
+        if(!clear(p,p,group))continue;
+        group.push(p);
+        if(choose(i+1,n-1))return true;
+        group.pop();
+      }
+      return false;
+    }
+    while(count&&!choose(0,count))count--;
+    return group;
+  }
   const tactics=(typeof module!=='undefined'?require('./tactics.js'):CrystalTactics)(
     {cards,within,home,flying,reaches,RATE,H});
   const levels=tactics.levels;
@@ -404,6 +455,69 @@ const Battle = (() => {
         return id===RAISE?!c.spell&&c.cost<=2:id===REVIVE?!c.spell:true;
       });
     }
+    // Preview and resolution use the same dry run. No references to moving bodies
+    // are kept on the cast, so a counterspell never moves a single unit.
+    revivalPlan(s,count){
+      const base=this.players[s].base,slots=Math.max(0,9-this.troops(s).length);
+      const wanted=Math.min(count,slots);
+      let places=[],moves=[];
+      if(!wanted)return {places,moves,reason:'召喚上限9体に達しています'};
+      const bodies=this.units.filter(u=>u.hp>0).map(u=>({u,x:u.x,y:u.y}));
+      const neighbors=steps.map(([dx,dy])=>({x:base.x+dx,y:base.y+dy})).filter(p=>inside(p.x,p.y));
+      while(places.length<wanted){
+        const vacant=neighbors.find(p=>clear(p,p,bodies));
+        if(vacant){
+          places.push(vacant);bodies.push(vacant);continue;
+        }
+        // A friendly unit, a crystal or several simultaneous blockers cannot be pushed.
+        let best=null;
+        for(const p of neighbors){
+          const blockers=bodies.filter(b=>!clear(p,p,[b]));
+          if(blockers.length!==1)continue;
+          const body=blockers[0],u=body.u;
+          if(!u||u.s===s||u.type!=='unit'||body.moved)continue;
+          const end=pushAside(base,p,body,bodies);
+          if(end&&(!best||end.length<best.end.length-EPS))best={body,end};
+        }
+        if(!best)break;
+        const {body,end}=best;
+        body.x=end.x;body.y=end.y;body.moved=true;
+        moves.push({u:body.u,x:end.x,y:end.y});
+      }
+      if(places.length<wanted){
+        places.push(...nearbyGroup(base,bodies,wanted-places.length));
+        // A push can close off the only remaining landing spot. Prefer a larger
+        // group on the original field over a partial revival next to the base.
+        if(places.length<wanted){
+          const alternate=nearbyGroup(base,this.units,wanted);
+          if(alternate.length>places.length){places=alternate;moves=[]}
+        }
+      }
+      const reason=places.length<wanted?'自陣の空き不足':slots<count?'召喚上限9体':'';
+      return {places,moves,reason};
+    }
+    revive(e,live,preview){
+      const {s,id,chosen}=e,p=this.players[s];
+      const {places,moves,reason}=this.revivalPlan(s,live.length);
+      if(!places.length)return reason;
+      if(preview)return reason?reason+' · '+places.length+'体まで選択できます':'';
+      for(const {u,x,y} of moves){
+        this.emit('shift',{...u,x,y},'押出',u);
+        u.x=x;u.y=y;u.crossing=false;
+      }
+      for(const [i,dest] of places.entries()){
+        const entry=live[i],v=this.add(s,'unit',entry.id,dest.x,dest.y);
+        v.card=entry.id;
+        if(id===119)this.strengthen(v,0,2);
+        p.grave.splice(p.grave.indexOf(entry),1);
+        this.emit('spawn',v,'復活');
+      }
+      const missing=chosen.length-live.length;
+      const why=[missing?'墓地から離脱 '+missing+'枚':'',reason].filter(Boolean).join('・');
+      e.report=places.length+'/'+chosen.length+'体復活'+(why?' · '+why:'');
+      this.emit('spell',p.base,cards[id].name+' ×'+places.length,null,why);
+      return '';
+    }
     graveSpell(e,preview){
       const {s,id,chosen}=e,p=this.players[s],owner=this.players[id===EXILE?1-s:s];
       const eligible=this.graveChoices(s,id);
@@ -411,23 +525,16 @@ const Battle = (() => {
          new Set(chosen).size!==chosen.length)return '墓地の対象を選び直してください';
       const live=chosen.filter(entry=>eligible.includes(entry));
       if(!live.length||(preview&&live.length!==chosen.length))return '墓地の対象がありません';
-      if(!preview&&(id===RECLAIM||id===118)&&!p.hand.includes(null))return '手札満杯';
+      if(isRevival(id))return this.revive(e,live,preview);
+      if(preview)return '';
+      if((id===RECLAIM||id===118)&&!p.hand.includes(null))return '手札満杯';
       let moved=0;
       for(const entry of live){
-        if(id===REVIVE||id===RAISE||id===119){
-          if(this.troops(s).length>=9)break;
-          const dest=steps.map(([x,y])=>({x:p.base.x+x,y:p.base.y+y})).find(a=>this.free(a.x,a.y));
-          if(!dest)break;
-          if(preview)return '';
-          const v=this.add(s,'unit',entry.id,dest.x,dest.y);
-          v.card=entry.id;if(id===119)this.strengthen(v,0,2);this.emit('spawn',v,'復活');
-        }else if(preview)return '';
-        else if(id===EXILE)owner.exile.push(entry.id);
+        if(id===EXILE)owner.exile.push(entry.id);
         else if(id===RECYCLE)p.deck.push(entry.id);
         else if(id===RECLAIM||id===118)p.hand[p.hand.indexOf(null)]=entry.id;
         owner.grave.splice(owner.grave.indexOf(entry),1);moved++;
       }
-      if(!moved)return '本陣の隣に空きがないか、召喚上限です';
       if(id===RECYCLE)this.shuffle(p.deck);
       this.emit('spell',p.base,cards[id].name+' ×'+moved);
       return '';
@@ -474,8 +581,14 @@ const Battle = (() => {
             this.emit('spell',opponent.base,cards[lost.id].name+' 無効');
           }
         }else{
-          const reason=this.applySpell(e,false);
-          if(!reason){e.resolved=true;this.log(e.s,cards[e.id].name+'を解決');continue}
+          let reason=this.applySpell(e,false);
+          if(reason&&isRevival(e.id))reason='復活 0/'+e.chosen.length+'体 · '+reason;
+          if(!reason){
+            e.resolved=true;
+            if(e.report)this.log(e.s,cards[e.id].name+' '+e.report,'revive');
+            else this.log(e.s,cards[e.id].name+'を解決');
+            continue;
+          }
           if(e.id===SPRING)p.grave.push({id:e.id});
           this.log(e.s,cards[e.id].name+'は不発 · '+reason,'fizzle');
           this.emit('spell',p.base,cards[e.id].name+' 不発',null,reason);
@@ -1171,7 +1284,9 @@ const Battle = (() => {
           if(id===RECYCLE&&margin>=0)continue;
           const list=this.graveChoices(s,id).sort((a,b)=>cards[b.id].cost-cards[a.id].cost);
           if(id===RAISE&&list.length<2)continue;
-          if(list.length&&!this.cast(s,i,undefined,undefined,null,null,list.slice(0,cards[id].limit)))return true;
+          let count=Math.min(list.length,cards[id].limit);
+          if(id===RAISE&&count>1)count=this.revivalPlan(s,count).places.length;
+          if(count&&!this.cast(s,i,undefined,undefined,null,null,list.slice(0,count)))return true;
           continue;
         }
         let aim,source;
@@ -1416,6 +1531,6 @@ const Battle = (() => {
       if(!a||!b||this.t>=MATCH_SECONDS){this.result=a===b?2:a>b?0:1;this.paused=true}
     }
   }
-  return {Game,cards,spells,flying,levels,W,H,HOME_ROWS,home,canSummonNeutral,zoneError,pool,presets,validDeck,MATCH_SECONDS,secondsLeft,LEAF_RANGE,GAP,HAND_LIMIT,GEM_LIMIT,MINION,MINION_LIMIT,PRODUCTION,GROW,POISON,GUST,COLLAPSE,BLACK,RED,COUNTER,TAX,BLINK,RESCUE,BIND,SHADE,PRIEST,REVIVE,RECLAIM,EXILE,RECYCLE,RAISE,MILL,SPRING};
+  return {Game,cards,spells,isRevival,flying,levels,W,H,HOME_ROWS,home,canSummonNeutral,zoneError,pool,presets,validDeck,MATCH_SECONDS,secondsLeft,LEAF_RANGE,GAP,HAND_LIMIT,GEM_LIMIT,MINION,MINION_LIMIT,PRODUCTION,GROW,POISON,GUST,COLLAPSE,BLACK,RED,COUNTER,TAX,BLINK,RESCUE,BIND,SHADE,PRIEST,REVIVE,RECLAIM,EXILE,RECYCLE,RAISE,MILL,SPRING};
 })();
 if(typeof module!=='undefined')module.exports=Battle;

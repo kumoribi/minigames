@@ -262,6 +262,7 @@ function cardProblem(c){
     return 'マナが'+(c.cost-Math.floor(p.mana))+'不足しています';
   }
   if(!c.spell&&game.troops(0).length>=9)return '召喚は同時に9体まで';
+  if(Battle.isRevival(c.id)&&game.troops(0).length>=9)return '召喚上限9体に達しています';
   if(c.limit&&!game.graveChoices(0,c.id).length)return '墓地に対象がありません';
   return '';
 }
@@ -306,12 +307,13 @@ function recentOutcome(){
   let best=null,score=0;
   for(const e of game.history){
     if(game.t-e.at>2)break;
-    const priority=e.kind==='loss'?(e.s?4:e.spell?6:5):e.kind==='cancel'||e.kind==='fizzle'?3:e.kind==='block'?2:e.kind==='damage'?1:0;
+    const priority=e.kind==='loss'?(e.s?4:e.spell?6:5):e.kind==='cancel'||e.kind==='fizzle'||e.kind==='revive'?3:e.kind==='block'?2:e.kind==='damage'?1:0;
     if(priority>score){best=e;score=priority}
   }
   return best;
 }
 function sync(){
+  if($('#gravePanel').open)openGrave.refresh?.();
   const p=game.players[0],m=Math.floor(p.mana),cap=game.cap(0);
   const top=game.stack.at(-1),incoming=top?.s===1;
   const key=[p.hand.join(','),m,pick,mode,incoming].join('|');
@@ -928,12 +930,23 @@ function openGrave(side,spell=null){
   const owner=game.players[side],box=$('#gravePanel'),list=$('#graveList'),cast=$('#useGrave');
   const pile=spell?game.graveChoices(0,spell.id):owner.grave;
   const choices=new Set(),index=pick;
+  const revival=spell&&Battle.isRevival(spell.id),status=$('#graveStatus');
+  status.hidden=!revival;
+  let slots=-1;
   $('#graveTitle').textContent=spell?spell.name+' · 最大'+spell.limit+'枚':
     (side?'敵軍':'自軍')+'の墓地 '+pile.length+'枚　追放 '+owner.exile.length;
   const update=()=>{
-    cast.disabled=!choices.size;
+    slots=9-game.troops(0).length;
+    const over=revival&&choices.size>slots;
+    cast.disabled=!choices.size||over;
     cast.textContent=choices.size+'枚で詠唱';
+    if(!revival)return;
+    status.classList.toggle('problem',over||!slots);
+    status.textContent=!slots?'召喚上限9体に達しています':
+      over?'召喚枠は残り'+slots+'体。選択を'+(choices.size-slots)+'枚外してください':
+      '召喚枠は残り'+slots+'体。混雑時は敵を押し出し、入れなければ自陣の空きに復活します。';
   };
+  openGrave.refresh=revival?()=>{if(slots!==9-game.troops(0).length)update()}:null;
   cast.hidden=!spell;
   list.replaceChildren();
   if(!pile.length)list.textContent=spell?'対象になるカードがありません':'まだカードはありません';
@@ -972,6 +985,7 @@ function inspectGrave(s){
 }
 $('#myGrave').onclick=()=>inspectGrave(0);
 $('#theirGrave').onclick=()=>inspectGrave(1);
+$('#gravePanel').onclose=()=>{openGrave.refresh=null};
 $('#leaveGrave').onclick=()=>$('#gravePanel').close();
 function showTitle(){
   cancelAnimationFrame(frameId);
@@ -1012,7 +1026,7 @@ function panel(help=false,showHistory=false){
     '<b>⑥ 魔法を使う</b><p>紫枠が魔法、金枠がモンスターです。魔法は晶石化できません。手札から盤面へドラッグし、離すと詠唱開始。開始時にマナを支払い、速攻は1秒、通常は4秒、大崩壊は6秒。画面上部に詠唱中の魔法・残り秒数・対象を表示します。敵の詠唱は赤、自軍は青です。照準は対象を追い、範囲の円は着弾地点に残ります。連鎖雷・晶石噴火の範囲は対象と一緒に移動します。円の縁と上のバーが満ちると発動します。「待機」は後から唱えた魔法の解決待ちです。上部に出た撃破理由をタップするか、メニューの「戦闘履歴」から直近60件を確認できます。詠唱中も移動・攻撃は進みます。後から唱えた魔法から解決し、対象が消えると不発です。直前の敵魔法に使える呪文破棄・魔力徴収は緑枠と「対応」が目印です。手札からドラッグ、または選んで「発動」。徴収にはマナ欄の「◆2 支払」で応じます。自分の魔法が不発になったときは手札の上で理由を確認できます。瞬間移動は味方を選んで空き位置へ。盤外で離すと取消。単体は緑の円が対象を追い、範囲は橙色（毒は紫色）の円で表示します。大突風と大崩壊は「発動」か盤面のどこでも使えます。大崩壊は味方も含めた対象を赤い円で示します。火球・引力・毒エリアは盤面の好きな地点で発動でき、空振りでもカードとマナを消費します。移設はカードを選んで自分の晶石を敵陣を含む空き位置へドラッグ。前借りは盤面のどこでも使えます。タップ操作では単体は対象を指定、範囲は着弾点を選んで「発動」。移設は晶石と移設先を順に指定し、前借りは「発動」で確定します。</p>'+
     '<p>「盾」は防護の残り回数と秒数、「封」は遮断の残り秒数。再使用で時間と回数を更新します。魔法で直接本陣を攻撃することはできません。大突風・突風・引力は障害物の手前で止まります。停止中も魔法を使えます。</p><p>巨大化はミニオンにも使え、自爆の威力も上がります。金の↑が強化の印です。毒エリアは敵味方のモンスターとミニオンに有効。黄色い縁が残り時間です。範囲を離れるとダメージを受けません。</p>'+
     '<p>大崩壊と祭壇は盾を無視し、破壊時能力が発動します。大崩壊は全ユニットを同時に破壊し、自爆などの後に分裂します。晶石・本陣にも自爆は届きます。祭壇は味方1体（ミニオン・子スライムも可）に重ねます。黒の祭壇で上限を超えたマナは使うまで残り、上限を下回ると自然回復が再開。赤の祭壇は使用後の空き枠に最大2枚引きます。満杯から使うと1枚です。</p>'+
-    '<b>⑦ 山札と墓地</b><p>40枚から初手7枚。両軍とも開戦から2分までは10秒ごと、その後は20秒ごとに1枚補充します。手札が7枚ならその回は見送り。8分間の定期補充は最大30枚で、ほかに山札を使わなければ3枚残ります。空の山札から引くと敗北、両軍同時なら引き分けです。30秒ごとに1枚を山札の底へ戻して無料交換できます。使用済みの魔法と破壊されたカードは墓地へ。ミニオン、子スライム、初期配置の駒は消滅します。墓地を見ても時間は進みます。墓地魔法を選択し「墓地選択」から対象をタップして詠唱。復活には本陣の隣の空きが必要です。回収・退避は解決時に手札が満杯なら不発です。詠唱中に対象が墓地を離れると、そのカードには効きません。</p>'+
+    '<b>⑦ 山札と墓地</b><p>40枚から初手7枚。両軍とも開戦から2分までは10秒ごと、その後は20秒ごとに1枚補充します。手札が7枚ならその回は見送り。8分間の定期補充は最大30枚で、ほかに山札を使わなければ3枚残ります。空の山札から引くと敗北、両軍同時なら引き分けです。30秒ごとに1枚を山札の底へ戻して無料交換できます。使用済みの魔法と破壊されたカードは墓地へ。ミニオン、子スライム、初期配置の駒は消滅します。墓地を見ても時間は進みます。墓地魔法を選択し「墓地選択」から対象をタップして詠唱。死者蘇生・死霊術・魂の呼び声は本陣の隣に復活します。足りない分だけ敵ユニットを外側に押し出します。押し出しによるダメージはありません。味方や晶石は動かさず、隣に入れない分は本陣に近い自陣の空きに復活します。死霊術は最大3体。発動時に召喚上限9体や空き不足で全員戻せない場合は選択順で復活し、残りは墓地に残ります。復活数と理由は戦闘履歴で確認できます。回収・退避は解決時に手札が満杯なら不発です。詠唱中に対象が墓地を離れると、そのカードには効きません。</p>'+
     '<b>耐久1の晶石に注意</b><p>爆裂・黄金・分裂の3種類。黄金は破壊時にマナ＋2（上限まで）。分裂は召喚上限9体まで。魔力遮断中はどの晶石も破壊時の特性が働きません。</p>'+
     '<b>⑧ 新しい能力</b><p>手札から召喚時の能力は通常召喚でのみ発動します。蘇生や晶石化では発動しません。晶石化すると「晶石」欄の能力を使います。破壊時の能力は生け贄でも発動します。手札に戻すと発動しません。盾1回の付与は既存の盾を上書きしません。</p>'+
     '<b>左上はコスト、下は ⚔攻撃 ♥耐久 »速度</b>'+cards.map(c=>'<p>'+c.name+'（'+(c.id===MINION?'晶石生産専用':c.id===21?'分裂専用':c.cost)+'） '+c.info+'</p>').join('')+

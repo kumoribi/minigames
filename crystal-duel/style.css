@@ -444,6 +444,15 @@ header>*{flex-shrink:0}
 #graveList button{text-align:left;padding-inline:6px}
 #graveList [aria-pressed=true]{background:#12504b;outline:2px solid #97ffe2}
 #useGrave:disabled{opacity:.55}
+#gravePanel[open]:has(#graveStatus:not([hidden])){display:flex;flex-direction:column;overflow:hidden}
+#gravePanel:has(#graveStatus:not([hidden])) #graveList{overflow-y:auto;overscroll-behavior:contain;padding:3px}
+#graveStatus{margin:3px 0 9px;font-size:13px;line-height:1.5;color:#a9edff}
+#graveStatus.problem{color:#ffd188}
+@media(max-height:430px){
+ #gravePanel:has(#graveStatus:not([hidden])){padding:9px 14px;width:min(94vw,570px)}
+ #graveTitle{font-size:18px;margin:0}
+ #graveStatus{margin:2px 0;font-size:12px}
+}
 [hidden]{display:none!important}
 
 #focus,#record{display:none}
