@@ -107,7 +107,9 @@ const Decks=(()=>{
     const costs=Array(7).fill(0);
     for(const id of ids)costs[cards[id].cost]++;
     const average=n?(ids.reduce((s,id)=>s+cards[id].cost,0)/n).toFixed(1):'—';
-    $('#summary').innerHTML='<strong>'+n+' / 40</strong><span>モンスター '+m+'</span><span>魔法 '+(n-m)+'</span><span>平均 ♦'+average+'</span>';
+    const ench=ids.filter(id=>cards[id].enchant).length,gear=ids.filter(id=>cards[id].gear).length;
+    $('#summary').innerHTML='<strong>'+n+' / 40</strong><span>モンスター '+m+'</span><span>魔法 '+(n-m-ench-gear)+'</span>'+
+      (ench?'<span>結界 '+ench+'</span>':'')+(gear?'<span>装備 '+gear+'</span>':'')+'<span>平均 ♦'+average+'</span>';
     $('#curve').innerHTML=costs.map((v,i)=>'<div aria-label="コスト'+i+'が'+v+'枚"><b>'+v+'</b><i style="height:'+Math.round(22*v/Math.max(...costs,1))+'px"></i><small>♦'+i+'</small></div>').join('');
     $('#applyDeck').disabled=!validDeck(ids);
     $('#resetDeck').disabled=!n;
@@ -124,8 +126,8 @@ const Decks=(()=>{
       row.querySelector('.minus').disabled=!k;
       row.querySelector('.plus').disabled=k===4||n===40;
       row.classList.toggle('included',k>0);
-      const c=cards[id],text=[c.name,c.kind,c.info].join(' ').normalize('NFKC').toLowerCase();
-      const mismatch=filter===1?!!c.spell:filter===2?!c.spell:filter===3&&!k;
+      const c=cards[id],text=[c.name,c.family,c.kind,c.info].join(' ').normalize('NFKC').toLowerCase();
+      const mismatch=filter===1?!!c.spell:filter===2?!c.spell||c.permanent:filter===4?!c.enchant:filter===5?!c.gear:filter===3&&!k;
       row.hidden=mismatch||(cost!==''&&c.cost!==Number(cost))||!query.every(q=>text.includes(q))||
         !CardGuide.hasAbilities(c,required);
       if(!row.hidden)hits++;
@@ -177,7 +179,7 @@ const Decks=(()=>{
     catalog.scrollTop=0;
   }
   function selectType(index){
-    filter=index;
+    filter=index;$('#typePick').selectedIndex=index;
     [...$('#filters').children].forEach((b,i)=>b.setAttribute('aria-pressed',i===index));
   }
   function defaultFilters(){
@@ -260,10 +262,10 @@ const Decks=(()=>{
   }
   function detail(id){
     const c=cards[id];
-    const metrics=c.spell?'魔法 · '+c.kind+' · 詠唱 '+c.seconds+'秒':
+    const metrics=c.spell?(c.family||'魔法')+' · '+c.kind+' · 詠唱 '+c.seconds+'秒':
       '攻撃 '+c.atk+'　耐久 '+c.hp+'　速度 '+c.speed+'　射程 '+c.range;
     tools(c.name,'<div class="metrics">♦ '+c.cost+'　'+metrics+'</div>'+
-      '<div class="portrait '+(c.spell?'violet':'')+'">'+image(id,480)+'</div>'+
+      '<div class="portrait '+(c.enchant?'emerald':c.gear?'amber':c.spell?'violet':'')+'">'+image(id,480)+'</div>'+
       CardGuide.rules(c)+
       '<div id="previewHint" role="status"></div>'+
       '<div class="line previewCount"><button id="removeOne" aria-label="1枚減らす">−</button><output id="copies"></output>'+
@@ -291,10 +293,10 @@ const Decks=(()=>{
     setView();
     $('#catalog').innerHTML=DeckBook.orderedPool('').map(id=>{
       const c=cards[id];
-      return '<div class="entry '+(c.spell?'violet':'')+'" data-id="'+id+'">'+
+      return '<div class="entry '+(c.enchant?'emerald':c.gear?'amber':c.spell?'violet':'')+'" data-id="'+id+'">'+
         '<button class="art" aria-label="'+c.name+'を拡大">'+image(id,224)+'<b>'+c.cost+'</b></button>'+
         '<button class="detail" aria-label="'+c.name+'の詳細">'+c.name+'<small><span>♦'+c.cost+' </span>'+
-        (c.spell?c.kind+' · '+c.seconds+'秒':'⚔'+c.atk+' ♥'+c.hp+' »'+c.speed+' 射程'+c.range)+'</small></button>'+
+        (c.spell?(c.enchant?'エンチャント':c.gear?'装備':c.kind)+' · '+c.seconds+'秒':'⚔'+c.atk+' ♥'+c.hp+' »'+c.speed+' 射程'+c.range)+'</small></button>'+
         '<button class="minus" aria-label="'+c.name+'を減らす">−</button><output></output><button class="plus" aria-label="'+c.name+'を増やす">＋</button></div>';
     }).join('');
     $('#catalog').onclick=e=>{
@@ -354,6 +356,7 @@ const Decks=(()=>{
       $('#sortBy').add(new Option(name+'・'+low+'い順',field+'-asc'));
     }
     $('#sortBy').onchange=reorder;
+    $('#typePick').onchange=()=>$('#filters').children[$('#typePick').selectedIndex].click();
     $('#abilityFilter').onclick=chooseAbilities;
     $('#resetDeck').onclick=resetDeck;
     $('#search').oninput=$('#byCost').onchange=()=>{$('#catalog').scrollTop=0;stats()};

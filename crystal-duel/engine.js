@@ -91,8 +91,8 @@ const Battle = (() => {
   for(const c of [...expansion.units,...expansion.spells]){cards[c.id]=c;pool.push(c.id)}
   spells.push(...expansion.spells);
   pool.sort((a,b)=>Number(!!cards[a].spell)-Number(!!cards[b].spell));
-  const flying=u=>u.type==='unit'&&(u.id===3||u.id===5||!!cards[u.id].air);
-  const reaches=u=>u.id===2||u.reach||cards[u.id]?.reach;
+  const flying=u=>u.type==='unit'&&!u.grounded&&(u.id===3||u.id===5||!!cards[u.id].air);
+  const reaches=u=>u.id===2||u.bows>0||u.reach||cards[u.id]?.reach;
   const presets=[
     ['バランス型',[0,1,2,3,4,5,6,19,20,9,10,11,12,13,16,COUNTER,GROW,POISON,GUST,RED]],
     ['速攻型',[0,0,1,1,3,SHADE,4,19,19,20,20,9,10,11,13,18,GUST,GROW,BLINK,RED]],
@@ -125,6 +125,12 @@ const Battle = (() => {
   // Coordinates are measured at unit centres. Boundary lines belong to the home zones.
   const HOME_ROWS=3;
   const home=(side,y)=>side?y<=HOME_ROWS-.5:y>=H-HOME_ROWS-.5;
+  const relics=(typeof module!=='undefined'?require('./relics.js'):CrystalRelics)({cards,RATE,home,within,MINION});
+  for(const c of relics.catalog){
+    cards[c.id]=c;pool.push(c.id);
+    if(!c.permanent)spells.push(c);
+  }
+  presets.push(...relics.presets);
   const canSummonNeutral=(card,gem)=>!!card?.haste&&!card.spell&&!gem;
   function zoneError(side,card,gem,x,y){
     if(!inside(x,y))return '盤面の中を選択してください';
@@ -213,7 +219,7 @@ const Battle = (() => {
       this.history=[];this.stack=[];this.zones=[]; this.units=[]; this.serial=0; this.events=[]; this.aiAt=levels[level].start;
       this.nextPulse=RECOVERY_SECONDS;this.nextDraw=DRAW_SECONDS;
       this.players=[0,1].map(side=>({
-        mana:3,ready:0,freeze:0,swapAt:0,hand:[],grave:[],exile:[],exhausted:false,deck:side?[]:deck.slice(),redraw:true,
+        enchantments:[],items:[],mana:3,ready:0,freeze:0,swapAt:0,hand:[],grave:[],exile:[],exhausted:false,deck:side?[]:deck.slice(),redraw:true,
         base:this.add(side,'base',8,3,side?0:9)
       }));
       for(const p of this.players){
@@ -295,7 +301,7 @@ const Battle = (() => {
       if(id===MINION&&(type!=='unit'||this.minions(s).length>=MINION_LIMIT))return null;
       const hp=type==='base'?30:cards[id].hp;
       const u={key:++this.serial,s,type,id,x,y,hp,max:hp,hidden:(id===SHADE||!!cards[id]?.stealth)&&type==='unit',known:type!=='gem',since:this.t,next:this.t,sleep:this.t+(cards[id]?.haste?0:.45),
-        growth:0,heal:this.t,order:null,guard:false,advance:id===MINION,escort:null,windup:null,shield:0,blocks:0,muted:0};
+        grounded:!!this.gravity,growth:0,heal:this.t,order:null,guard:false,advance:id===MINION,escort:null,windup:null,shield:0,blocks:0,muted:0};
       if(type==='gem')u.production=0;
       this.units.push(u); return u;
     }
@@ -339,7 +345,7 @@ const Battle = (() => {
         }
       }
     }
-    manaBonus(s){return this.gems(s).filter(u=>u.muted<=this.t).reduce((n,g)=>n+GEM_BONUS+(g.spring ? .2 : 0),0)}
+    manaBonus(s){return .3*this.world(130)+this.gems(s).filter(u=>u.muted<=this.t).reduce((n,g)=>n+GEM_BONUS+(g.spring ? .2 : 0),0)}
     regenerate(s,start){
       const p=this.players[s],gems=this.gems(s);
       // Only accrue under the cap in force during each interval. Full mana
@@ -349,6 +355,9 @@ const Battle = (() => {
         const cap=this.cap(s,from);
         const end=cap===CAP_MAX?this.t:Math.min(this.t,(cap-2)*CAP_STEP);
         let active=end-from;
+        for(const player of this.players)for(const a of player.enchantments){
+          if(a.id===130)active+=.3*Math.max(0,end-Math.max(from,a.muted));
+        }
         for(const u of gems)active+=(GEM_BONUS+(u.spring ? .2 : 0))*Math.max(0,end-Math.max(from,u.muted));
         if(p.mana<cap)p.mana=Math.min(cap,Math.round((p.mana+active/2.5)*1.2e9)/1.2e9);
         from=end;
@@ -450,7 +459,7 @@ const Battle = (() => {
       const grave=this.players[id===EXILE?1-s:s].grave;
       return grave.filter(entry=>{
         const c=cards[entry.id];
-        if(id===118)return !!c.spell;
+        if(id===118)return !!c.spell&&!c.permanent;
         if(id===119)return !c.spell&&c.cost<=3;
         return id===RAISE?!c.spell&&c.cost<=2:id===REVIVE?!c.spell:true;
       });
@@ -509,6 +518,7 @@ const Battle = (() => {
         const entry=live[i],v=this.add(s,'unit',entry.id,dest.x,dest.y);
         v.card=entry.id;
         if(id===119)this.strengthen(v,0,2);
+        if(this.field(s,121))this.strengthen(v,1,1);
         p.grave.splice(p.grave.indexOf(entry),1);
         this.emit('spawn',v,'復活');
       }
@@ -543,17 +553,18 @@ const Battle = (() => {
       const p=this.players[s],id=p.hand[i],c=cards[id];
       if(this.result!==null)return '対戦は終了しました';
       if(!c?.spell)return '魔法を選択してください';
-      if(p.mana<c.cost)return 'マナが'+(c.cost-Math.floor(p.mana))+'不足しています';
+      const cost=this.cost(s,id);
+      if(p.mana<cost)return 'マナが'+(cost-Math.floor(p.mana))+'不足しています';
       const parent=this.stack.at(-1);
       if(c.response&&(!parent||parent.s===s))return '相手の詠唱中に使えます';
-      const e={id,s,x,y,source,chosen:chosen.slice(),parent:c.response?parent:null,at:this.t,due:this.t+c.seconds*RATE};
+      const e={id,s,x,y,source:c.select?null:source,relic:c.select?source:null,chosen:chosen.slice(),parent:c.response?parent:null,at:this.t,due:this.t+this.castSeconds(s,id)*RATE};
       if(!c.response){
         if(locked&&(!this.units.includes(locked)||!within(locked,{x,y},EPS)))return '対象がいなくなりました';
         if(!c.limit&&!c.radius&&!c.global&&![13,18,15,BLINK,COLLAPSE,MILL].includes(id))e.target=locked||this.at(x,y);
         const error=this.applySpell(e,true);
         if(error)return error;
       }
-      p.mana-=c.cost;
+      p.mana-=cost;
       this.formationOpen=false;
       this.spend(p,i);
       this.log(s,c.name+'を詠唱');
@@ -572,7 +583,7 @@ const Battle = (() => {
         if(e.due>this.t+EPS)break;
         this.stack.pop();
         const p=this.players[e.s];
-        if(e.id!==SPRING)p.grave.push({id:e.id});
+        if(e.id!==SPRING&&!cards[e.id].permanent)p.grave.push({id:e.id});
         if(e.parent){
           if(!e.paid&&this.stack.at(-1)===e.parent){
             const lost=this.stack.pop(),opponent=this.players[lost.s];
@@ -581,15 +592,17 @@ const Battle = (() => {
             this.emit('spell',opponent.base,cards[lost.id].name+' 無効');
           }
         }else{
+          if(this.blockSpell(e))continue;
           let reason=this.applySpell(e,false);
           if(reason&&isRevival(e.id))reason='復活 0/'+e.chosen.length+'体 · '+reason;
           if(!reason){
             e.resolved=true;
-            if(e.report)this.log(e.s,cards[e.id].name+' '+e.report,'revive');
+            if(cards[e.id].permanent)this.log(e.s,cards[e.id].name+(cards[e.id].gear?'を装備':'が発動'),'field');
+            else if(e.report)this.log(e.s,cards[e.id].name+' '+e.report,'revive');
             else this.log(e.s,cards[e.id].name+'を解決');
             continue;
           }
-          if(e.id===SPRING)p.grave.push({id:e.id});
+          if(e.id===SPRING||cards[e.id].permanent)p.grave.push({id:e.id});
           this.log(e.s,cards[e.id].name+'は不発 · '+reason,'fizzle');
           this.emit('spell',p.base,cards[e.id].name+' 不発',null,reason);
         }
@@ -598,6 +611,7 @@ const Battle = (() => {
     applySpell(e,preview){
       const damage=(v,n,bypass=false)=>this.hurt(v,n,bypass,e);
       const {s,id,source,target}=e,p=this.players[s],c=cards[id];
+      if(id>=121)return this.relicSpell(e,preview);
       if(c.limit)return this.graveSpell(e,preview);
       if(id===MILL){
         const enemy=this.players[1-s];
@@ -642,7 +656,7 @@ const Battle = (() => {
       if(id===RESCUE){
         const slot=p.hand.indexOf(null);
         if(slot<0)return '手札満杯';
-        p.hand[slot]=target.card;target.card=null;target.hp=0;
+        p.hand[slot]=target.card;target.card=null;target.hp=0;this.returnGear(target,false);
         this.releaseQueuedTarget(target);
       }
       if(id===BIND)this.bindUnit(target,6);
@@ -650,6 +664,7 @@ const Battle = (() => {
       if(id===COLLAPSE){
         // Remove the whole wave before resolving any triggers, then split last.
         for(const u of victims)u.hp=0;
+        victims=victims.filter(u=>!this.saveWithFeather(u));
         victims.sort((a,b)=>(a.id===20)-(b.id===20));
         for(const u of victims)this.onDestroyed(u,e);
       }
@@ -801,11 +816,11 @@ const Battle = (() => {
         }
         case 85:if(u.hp<=5)damage(u,u.hp,true);else damage(u,2);break;
         case 86:damage(u,2);this.bindUnit(u,3);break;
-        case 87:{const old=u.hp;damage(u,3);this.healBy(p.base,old-u.hp);break}
+        case 87:this.healBy(p.base,damage(u,3)||0);break;
         case 88:damage(u,flying(u)?6:2);break;
         case 89:u.weakened=Math.min((u.weakened||0)+2,cards[u.id].atk+u.growth-1);break;
         case 90:
-          u.shield=u.blocks=u.growth=0;u.max=cards[u.id].hp;u.hp=Math.min(u.hp,u.max);
+          u.shield=u.blocks=u.growth=0;u.max=cards[u.id].hp+(u.armor||0);u.hp=Math.min(u.hp,u.max);
           damage(u,1);break;
         case 91:for(const v of units)this.bindUnit(v,3);break;
         case 92:for(const v of units)damage(v,5);break;
@@ -847,7 +862,7 @@ const Battle = (() => {
         case 117:{const n=Math.min(7,u.hp);damage(u,u.hp,true);this.healBy(p.base,n);break}
         case 120:{
           // The resolving spell is already in the grave; it must not recycle itself.
-          const choices=p.grave.slice(0,-1).reverse().filter(x=>cards[x.id].spell).slice(0,2);
+          const choices=p.grave.slice(0,-1).reverse().filter(x=>cards[x.id].spell&&!cards[x.id].permanent).slice(0,2);
           for(const x of choices){p.grave.splice(p.grave.indexOf(x),1);p.deck.push(x.id)}
           this.drawUp(s,1);break;
         }
@@ -855,7 +870,12 @@ const Battle = (() => {
       this.units=this.units.filter(v=>v.hp>0);
       this.checkResult();return '';
     }
-    attackPower(u){return Math.max(1,cards[u.id].atk+u.growth-(u.weakened||0))}
+    attackPower(u){
+      const monster=u.type==='unit'&&u.id!==MINION;
+      const invasion=monster&&home(1-u.s,u.y)&&this.field(u.s,128)?2:0;
+      const gear=(u.sword||0)+(u.hp*2<=u.max?4*(u.helms||0):0);
+      return Math.max(1,cards[u.id].atk+u.growth-(u.weakened||0)+gear+invasion+(monster?2*this.world(125):0));
+    }
     poisonTick(){
       if(!this.zones.length)return;
       // Resolve pulses in time order. A shield absorbs one pulse even under overlapping clouds.
@@ -884,8 +904,7 @@ const Battle = (() => {
         if(u.type==='base'||u.hp<=0||u.hp>=u.max)continue;
         // A muted crystal cannot use a nearby source to bypass its own suppression.
         if(u.type==='gem' ? u.muted>this.t+1e-8 : u.id!==4&&!cards[u.id].regen&&!this.inRecovery(u.s,u))continue;
-        u.hp++;
-        this.emit('heal',u,'＋1');
+        this.healBy(u,u.type==='unit'&&home(u.s,u.y)&&this.field(u.s,124)?2:1);
       }
     }
     advanceArmy(s){
@@ -959,8 +978,9 @@ const Battle = (() => {
       }
       const dealt=Math.min(u.hp,n);
       u.hp=Math.max(0,u.hp-n);this.emit('hit',u,'−'+dealt,null,'',spell);
-      if(!u.hp)this.onDestroyed(u,cause);
+      if(!u.hp){if(!this.saveWithFeather(u))this.onDestroyed(u,cause)}
       else if(spell&&!(u.hidden&&u.s))this.log(u.s,this.causeName(spell)+'で'+this.publicName(u)+' −'+dealt,'damage');
+      return dealt;
     }
     onDestroyed(u,cause=null){
       const spell=cards[cause?.id]?.spell?cause:null;
@@ -976,6 +996,10 @@ const Battle = (() => {
       if(u.type==='gem'){
         this.emit('break',u,'晶石破壊');
       }
+      // Snapshot the blast while the dying slime still wears its equipment.
+      const blast=u.id===0?this.attackPower(u):0;
+      this.returnGear(u,true);
+      this.deathEffects(u);
       if(u.muted>this.t)return;
       const trigger=u.type==='gem'?cards[u.id]?.rune:cards[u.id]?.death;
       if(trigger){this.reveal(u);this.pulse(u,trigger)}
@@ -998,7 +1022,7 @@ const Battle = (() => {
       }
       if(u.id===0){
         this.reveal(u);this.emit('blast',u,'自爆');
-        for(const v of this.units.slice())if(v.s!==u.s&&v.hp>0&&within(u,v,1))this.hurt(v,this.attackPower(u),false,u);
+        for(const v of this.units.slice())if(v.s!==u.s&&v.hp>0&&within(u,v,1))this.hurt(v,blast,false,u);
       }
     }
     // Straight steering first. Only search for waypoints when a body blocks the
@@ -1093,7 +1117,7 @@ const Battle = (() => {
       if(u.windup)return u.windup.hp>0?{attack:u.windup}:{};
       const plan=this.intent(u);
       const passing=u.crossing&&!this.free(u.x,u.y,u);
-      const foe=plan.attack||plan.target,range=cards[u.id].range;
+      const foe=plan.attack||plan.target,range=this.range(u);
       // Approach a crowded target from the side, or wait outside the front line.
       if(foe&&within(u,foe,range+1)&&(!plan.attack||passing)){
         const angle=Math.atan2(u.y-foe.y,u.x-foe.x),walls=this.walls(u);
@@ -1126,9 +1150,9 @@ const Battle = (() => {
           if(route)return {patient,route};
         }
       }
-      const score=v=>distance(u,v)+(v.type==='unit'?0:.35)+(this.visible(v,u.s)===0&&c.range===1?1:0);
+      const score=v=>distance(u,v)+(v.type==='unit'?0:.35)+(this.visible(v,u.s)===0&&this.range(u)===1?1:0);
       foes.sort((a,b)=>score(a)-score(b)||a.key-b.key);
-      const close=foes.find(v=>within(u,v,c.range));
+      const close=foes.find(v=>within(u,v,this.range(u)));
       const block=this.blocker(u);
       if(block&&(!move||distance(move,block)<=distance(u,block)))return {attack:block};
       if(u.escort?.hp>0){
@@ -1139,7 +1163,7 @@ const Battle = (() => {
       }
       if(!move&&!u.order?.target&&!u.advance)return {attack:close};
       // A paused order outranks incidental enemies, but not a melee pin above.
-      if(!move&&close&&!this.queuedTarget(u)&&!within(u,u.order?.target||close,c.range))return {attack:close};
+      if(!move&&close&&!this.queuedTarget(u)&&!within(u,u.order?.target||close,this.range(u)))return {attack:close};
       if(!move&&u.advance&&close)return {attack:close};
       const goal=move||((u.order?.target?.hp>0)?u.order.target:foes[0]);
       if(!goal)return {};
@@ -1149,14 +1173,14 @@ const Battle = (() => {
         if(route)return {route,alternate:true};
         return {blocked:true};
       }
-      if(!move&&within(u,goal,c.range))return {attack:goal};
-      const route=this.path(u,goal,move?0:c.range);
+      if(!move&&within(u,goal,this.range(u)))return {attack:goal};
+      const route=this.path(u,goal,move?0:this.range(u));
       if(!route){
         if(this.queuedTarget(u))return {blocked:true};
         if(close)return {attack:close};
         if(!move)for(const foe of foes){
           if(foe===goal)continue;
-          const detour=this.path(u,foe,c.range);
+          const detour=this.path(u,foe,this.range(u));
           if(detour)return {route:detour,target:foe};
         }
         return {blocked:true};
@@ -1172,7 +1196,7 @@ const Battle = (() => {
       for(const {u,attack} of intents){
         if(u.windup){
           u.windup=null;
-          if(attack?.hp>0&&within(u,attack,cards[u.id].range)){
+          if(attack?.hp>0&&within(u,attack,this.range(u))&&(!flying(attack)||flying(u)||reaches(u))){
             this.emit('strike',attack,'',u);
             strikes.push({u,attack});
           }
@@ -1186,9 +1210,9 @@ const Battle = (() => {
         if(u.id===0)this.hurt(u,u.hp,true,u);
         else{
           const old=attack.hp,power=this.attackPower(u);
-          this.hurt(attack,power,false,u);
-          const dealt=old-attack.hp;
-          if(dealt&&(u.id===SHADE||cards[u.id].lethal)&&attack.type==='unit')this.hurt(attack,attack.hp,true,u);
+          const dealt=this.hurt(attack,power,false,u)||0;
+          if(dealt&&u.leech)this.healBy(u,dealt*u.leech);
+          if(dealt&&dealt<old&&(u.id===SHADE||cards[u.id].lethal)&&attack.type==='unit')this.hurt(attack,attack.hp,true,u);
           if(dealt&&(u.id===PRIEST||cards[u.id].link||u.link)){
             const base=this.players[u.s].base;
             if(base.hp>0&&base.hp<base.max){
@@ -1207,7 +1231,7 @@ const Battle = (() => {
         if(u.hp<=0)continue;
         if(cancel||blocked){if(cancel)u.order=null;if(blocked){u.since=this.t;u.next=this.t+.15}continue}
         if(this.t<u.sleep||!route||target?.hp===0||patient?.hp===0)continue;
-        let remaining=Math.min(dt,Math.max(0,this.t-u.next))*cards[u.id].speed/MOVE_SECONDS;
+        let remaining=Math.min(dt,Math.max(0,this.t-u.next))*this.speed(u)/MOVE_SECONDS;
         const wind=this.aura(u,1);
         if(wind){this.reveal(wind);remaining*=1.25}
         for(const point of route){
@@ -1244,6 +1268,11 @@ const Battle = (() => {
       const p=this.players[s],allies=this.units.filter(u=>u.s===s&&u.type==='unit'&&u.hp>0),
         foes=this.units.filter(u=>u.s!==s&&!u.hidden&&u.type==='unit'&&u.hp>0),
         gems=this.gems(s),rivals=this.gems(1-s);
+      const waiting=p.items.find(a=>!a.owner&&!a.muted);
+      if(waiting&&p.mana-budget>=1&&allies.length){
+        const wearer=this.bestWearer(s,waiting.id,allies);
+        if(!this.reEquip(s,waiting,wearer))return true;
+      }
       const depth=u=>s?u.y:H-1-u.y;
       const near=(a,b,r)=>b.some(u=>within(a,u,r));
       // Intercept flying threats first. Detonate a trap while the target is still nearby.
@@ -1277,7 +1306,8 @@ const Battle = (() => {
       }
       for(const i of slots){
         const id=p.hand[i];
-        if(id==null||!cards[id].spell||p.mana-budget<cards[id].cost)continue;
+        if(id==null||!cards[id].spell||p.mana-budget<this.cost(s,id))continue;
+        if(id>=121){if(this.useRelic(s,i,allies,foes))return true;continue}
         if(tactics.defer(this,s,id))continue;
         if(EXTRA_DRAWS[id]&&margin<EXTRA_DRAWS[id])continue;
         if(cards[id].limit){
@@ -1324,7 +1354,7 @@ const Battle = (() => {
           case 117:if(p.base.hp<27)aim=allies.find(u=>u.hp<=4&&(cards[u.id].death||[19,20,21,MINION].includes(u.id)));break;
           case 120:
             // Restoring just one spell breaks even after the mandatory draw.
-            if(p.grave.filter(entry=>cards[entry.id].spell).length>=(margin<0?2:1))aim=p.base;
+            if(p.grave.filter(entry=>cards[entry.id].spell&&!cards[entry.id].permanent).length>=(margin<0?2:1))aim=p.base;
             break;
           case COLLAPSE:
             if(foes.length>=allies.length+2&&foes.reduce((n,u)=>n+u.hp,0)>allies.reduce((n,u)=>n+u.hp,0)+4)aim=p.base;
@@ -1422,7 +1452,7 @@ const Battle = (() => {
         // Use only revealed identities. Ranged units can safely prioritize a known trap.
         for(const u of this.units.filter(v=>v.s===s&&v.type==='unit'&&!v.order&&!v.guard)){
           const trap=this.units.find(v=>v.s!==s&&v.type==='gem'&&this.visible(v,s)===0&&within(u,v,3));
-          if(trap&&cards[u.id].range===2)this.command(u,trap.x,trap.y);
+          if(trap&&this.range(u)>=2)this.command(u,trap.x,trap.y);
         }
       }
       let options=(gem?spare:monsters).map(id=>cards[id]).filter(c=>gem||c.cost<=p.mana-budget);
@@ -1473,7 +1503,7 @@ const Battle = (() => {
         if(top.id===TAX&&cpu.mana>=2)this.payTax(s);
         else if(this.level===3)tactics.disrupt(this,s,top);
         else{
-          const slot=cpu.hand.findIndex(id=>cards[id]?.response&&cards[id].cost<=cpu.mana);
+          const slot=cpu.hand.findIndex(id=>cards[id]?.response&&this.cost(s,id)<=cpu.mana);
           if(slot>=0&&cards[top.id].cost>=2)this.cast(s,slot);
           else if(top.target?.s===s&&top.id===9&&cpu.hand.includes(11))this.cast(s,cpu.hand.indexOf(11),top.target.x,top.target.y,null,top.target);
         }
@@ -1495,6 +1525,7 @@ const Battle = (() => {
       }
       this.regenerate(0,start);
       this.regenerate(1,start);
+      this.expireSeals();
       this.produce(start);
       this.units=this.units.filter(u=>u.hp>0);
       if(Number.isFinite(this.aiAt))this.respond(1);
@@ -1531,6 +1562,7 @@ const Battle = (() => {
       if(!a||!b||this.t>=MATCH_SECONDS){this.result=a===b?2:a>b?0:1;this.paused=true}
     }
   }
+  Object.assign(Game.prototype,relics.rules);
   return {Game,cards,spells,isRevival,flying,levels,W,H,HOME_ROWS,home,canSummonNeutral,zoneError,pool,presets,validDeck,MATCH_SECONDS,secondsLeft,LEAF_RANGE,GAP,HAND_LIMIT,GEM_LIMIT,MINION,MINION_LIMIT,PRODUCTION,GROW,POISON,GUST,COLLAPSE,BLACK,RED,COUNTER,TAX,BLINK,RESCUE,BIND,SHADE,PRIEST,REVIVE,RECLAIM,EXILE,RECYCLE,RAISE,MILL,SPRING};
 })();
 if(typeof module!=='undefined')module.exports=Battle;

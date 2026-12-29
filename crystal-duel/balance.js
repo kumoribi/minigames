@@ -5,7 +5,7 @@ const assert=require('node:assert/strict');
 const N=presets.length;
 function check(g,side,expected){
   const p=g.players[side];
-  const all=[...p.deck,...p.hand,...p.exile,...p.grave.map(x=>x.id),
+  const all=[...g.effects(side).map(a=>a.id),...p.deck,...p.hand,...p.exile,...p.grave.map(x=>x.id),
     ...g.units.filter(u=>u.s===side).map(u=>u.card),
     ...g.gems(side).filter(u=>u.spring).map(()=>42),...g.stack.filter(x=>x.s===side).map(x=>x.id)].filter(x=>x!=null);
   assert.deepEqual(all.sort(),expected);

@@ -604,3 +604,35 @@ header:has(#recap:not([hidden])) .brand{display:none}
   header:has(#recap:not([hidden])){padding:0 2px;gap:2px}
   header:has(#recap:not([hidden])) time{font-size:14px}
 }
+
+/* Enchantments, equipment and their shared selector. */
+.effectTab{position:relative;display:flex;align-items:center;justify-content:center;min-width:44px;height:44px;padding:2px;background:#092133;border:1px solid #56bba6}
+.effectTab canvas{width:28px;height:28px;border-radius:6px;border:1px solid #afe8d6}
+.effectTab canvas+canvas{margin-left:-14px;transform:translateY(-4px)}
+.effectTab b{position:absolute;right:0;bottom:0;font-size:11px;color:#fff;background:#040d21eb;border-radius:5px;padding:1px 4px}
+.effectTab.waiting,.effectTab.waiting b{border-color:#ffe18c;color:#ffe18c}
+.effectTab .sealed{filter:grayscale(1)}
+#effectPanel[open]{display:flex;flex-direction:column;overflow:hidden;width:min(94vw,470px);padding:14px}
+#effectPanel h2{font-size:18px;margin:0;color:#ffe3ac}
+#effectHint{font-size:13px;color:#beddf0;line-height:1.45;margin:5px 0}
+#effectList{overflow-y:auto;overscroll-behavior:contain;min-height:0}
+#effectList>*{display:flex;text-align:left;align-items:center;gap:10px;width:100%;padding:9px;margin:6px 0;border:1px solid #457a7c;border-radius:10px;background:linear-gradient(120deg,#133d42,#0b1d36);font-size:14px}
+#effectList>.amber{border-color:#b49353;background:linear-gradient(120deg,#433926,#132039)}
+#effectList canvas{width:46px;height:46px;border-radius:7px;flex-shrink:0}
+#effectList b{color:#ffebc2}
+#effectList small{display:block;color:#d0e2f2;font-weight:500;line-height:1.5;margin-top:3px}
+#effectBack{flex-shrink:0}
+#hand .card.emerald,#catalog .entry.emerald,.portrait.emerald{border-color:#74f6c4;background:linear-gradient(145deg,#1a5e56,#092836)}
+#hand .card.amber,#catalog .entry.amber,.portrait.amber{border-color:#ffcb68;background:linear-gradient(145deg,#764d27,#241b32)}
+#summary{flex-wrap:wrap}
+#typePick{display:none}
+#builder #filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+#builder #filters button{font-size:12px}
+@media(max-width:940px),(max-height:560px){
+ #builder #filters{display:none}
+ #builder #typePick{display:block;flex:1;min-width:0}
+}
+@media(max-width:385px){
+ #next:has(.effectTab:not([hidden])),.opponent:has(.effectTab:not([hidden])){padding-inline:2px;gap:2px;font-size:11px}
+ .effectTab{max-width:44px}
+}

@@ -71,7 +71,7 @@ const CardGuide=(()=>{
       definitions(forCard(card))+'</div>';
   }
   function preview(card){
-    const stats=card.spell?card.kind:
+    const stats=card.spell?(card.family||'魔法')+' · '+card.kind:
       ['攻撃 '+card.atk,'耐久 '+card.hp,'速度 '+card.speed,'射程 '+card.range]
         .map(value=>'<span>'+value+'</span>').join('');
     return '<div class="peekHead"><canvas data-art="'+card.id+'" width="200" height="200"></canvas>'+

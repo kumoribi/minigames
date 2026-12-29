@@ -9,7 +9,7 @@ function take(g,id,s=0){
  [p.hand[0],p.deck[j]]=[p.deck[j],p.hand[0]];return 0;
 }
 function verify(g,s=0){
- const p=g.players[s],all=[...p.hand,...p.deck,...p.grave.map(e=>e.id),...p.exile,...g.gems(s).filter(v=>v.spring).map(()=>SPRING),...g.units.filter(u=>u.s===s).map(u=>u.card),
+ const p=g.players[s],all=[...g.effects(s).map(a=>a.id),...p.hand,...p.deck,...p.grave.map(e=>e.id),...p.exile,...g.gems(s).filter(v=>v.spring).map(()=>SPRING),...g.units.filter(u=>u.s===s).map(u=>u.card),
    ...(g.stack||[]).filter(e=>e.s===s).map(e=>e.id)].filter(id=>id!=null);
  assert.equal(p.hand.length,7);
  assert.deepEqual(all.sort(),presets[s?g.cpuPreset:0].ids.slice().sort());
@@ -399,7 +399,7 @@ test('the 28th deck can open both flanks in neutral ground with starting mana',(
 });
 test('league covers each distinct pairing once for even and odd deck counts',()=>{
  const {pairings}=require('./balance.js');
- for(const n of [27,28]){
+ for(const n of [27,28,29,30]){
   const seen=new Set();
   for(const [a,b] of pairings(n)){
    assert.ok(a>=0&&a<n&&b>=0&&b<n&&a!==b);
@@ -413,9 +413,9 @@ test('league covers each distinct pairing once for even and odd deck counts',()=
 
 test('every playable card appears in a valid preset and every spell has a resolving path',()=>{
  const {pool,spells}=require('./engine.js');
- assert.equal(pool.length,117);assert.equal(spells.length,67);assert.equal(presets.length,28);
- assert.equal(new Set(pool.map(id=>cards[id].name)).size,117);
- assert.equal(new Set(presets.map(d=>d.ids.slice().sort().join(','))).size,28);
+ assert.equal(pool.length,139);assert.equal(spells.length,71);assert.equal(presets.length,30);
+ assert.equal(new Set(pool.map(id=>cards[id].name)).size,139);
+ assert.equal(new Set(presets.map(d=>d.ids.slice().sort().join(','))).size,30);
  for(const d of presets)assert.ok(d.tip&&validDeck(d.ids));
  for(const id of pool)assert.ok(presets.some(d=>d.ids.includes(id)));
  for(const c of spells){
@@ -424,12 +424,13 @@ test('every playable card appears in a valid preset and every spell has a resolv
   const enemy=g.add(1,'unit',2,4,4),gem=g.add(0,'gem',2,1,8),other=g.add(1,'gem',2,5,1);
   const entry={id:c.id===118?9:1};g.players[c.id===EXILE?1:0].grave.push(entry);
   if(c.id===113)p.base.hp=20;
+  if(c.id>=121){if(c.id===141)lay(g,1,140,enemy);else lay(g,1,125);p.mana=6}
   if(c.id===115)g.add(0,'unit',21,5,7);
   if(c.id===116)g.add(1,'unit',3,5,2);
   if(c.response)queue(g,1,9,ally);
   const move=c.id===15||c.id===BLINK,source=c.id===15?gem:c.id===BLINK?ally:null;
   const target=[ally,enemy,gem,other].find(v=>g.validTarget(0,c.id,v))||enemy;
-  assert.equal(g.cast(0,0,move?6:target.x,move?8:target.y,source,null,c.limit?[entry]:[]),'',c.name);
+  assert.equal(g.cast(0,0,move?6:target.x,move?8:target.y,c.select?g.effects(1)[0]:source,null,c.limit?[entry]:[]),'',c.name);
   assert.equal(g.stack.at(-1).id,c.id);play(g,6.1);
   assert.equal(g.stack.length,0,c.name);
   assert.ok(!g.history.some(line=>line.text.includes('不発')),c.name);
@@ -448,9 +449,13 @@ test('moving a guard post preserves defense, attack and escort replace it',()=>{
  g.command(u,1,8);g.toggleGuard(u);assert.deepEqual(u.order,{x:1,y:8});
 });
 test('an empty CPU board keeps a summon, even with only one affordable unit',()=>{
- for(let seed=1;seed<=24;seed++){
-  const g=new Game(false,1,seed),p=g.players[1];p.swapAt=100;
+ for(let i=0;i<presets.length;i++){
+  const g=new Game(false,1,i+1,undefined,i),p=g.players[1];p.swapAt=100;
   p.hand=[1,6,COUNTER,null,null,null,null];g.cpu();
+  if(g.minds[1].profile.style==='bomb'){
+   // Bomb decks deliberately launch an opening wolf instead of building a crystal.
+   assert.equal(g.troops(1)[0].id,1);assert.equal(g.gems(1).length,0);continue;
+  }
   assert.equal(g.gems(1)[0].id,6);assert.ok(p.hand.includes(1));
   p.hand[1]=MILL;g.t=8;g.cpu();
   assert.equal(g.troops(1)[0].id,1);assert.equal(g.gems(1).length,1);
@@ -803,7 +808,7 @@ test('all scripts and style sheets are in the offline cache',()=>{
  const fs=require('node:fs'),path=require('node:path');
  const worker=fs.readFileSync(path.join(__dirname,'../service-worker.js'),'utf8');
  const html=fs.readFileSync(path.join(__dirname,'index.html'),'utf8');
- for(const name of ['poses','unit-poses']){
+ for(const name of ['poses','unit-poses','relics']){
   assert.ok(worker.includes("'./crystal-duel/"+name+".webp'"));
   assert.ok(fs.existsSync(path.join(__dirname,name+'.webp')));
  }
@@ -835,7 +840,7 @@ test('all decks have native priorities and identical normal clocks for the two h
   }
   assert.equal(g.aiAt,1.5);
  }
- assert.equal(profiles.size,28);
+ assert.equal(profiles.size,30);
 });
 test('intermediate coordinates rabbit and growth, beginner does not stack the missile',()=>{
  const {g,p,wait}=tacticsBoard(28,[43,23],1,3);
@@ -1116,4 +1121,139 @@ test('a cramped formation can fit three revivals by leaving an enemy in place',(
  g.players[0].grave.push(...entries);
  assert.equal(fromGrave(g,0,RAISE,entries),'');resolveTop(g);
  assert.equal(g.troops(0).length,9);checkFormation(g);
+});
+
+function lay(g,s,id,u=null,relic=null){
+ const p=g.players[s];p.hand[0]=id;p.mana=10;
+ assert.equal(g.cast(s,0,u?.x,u?.y,relic,u),'',cards[id].name);
+ resolveTop(g);
+}
+test('enchantments stay in play until removed, with separate limits and exact targets',()=>{
+ const g=new Game(),p=g.players[0],u=g.add(0,'unit',1,1,2);
+ lay(g,0,125);lay(g,0,128);assert.equal(g.attackPower(u),6);
+ assert.equal(p.grave.length,0);
+ for(const id of [125,130]){p.hand[0]=id;p.mana=6;assert.ok(g.cast(0,0));assert.equal(p.mana,6)}
+ lay(g,1,125);assert.equal(g.attackPower(u),8);
+ const old=p.enchantments[0];lay(g,1,131,null,old);
+ assert.equal(g.attackPower(u),6);assert.deepEqual(p.grave.map(a=>a.id),[125]);
+ lay(g,0,132);assert.equal(g.attackPower(u),2);assert.equal(g.effects(1).length,0);
+ assert.equal(g.graveChoices(0,118).some(a=>a.id===125),false);
+});
+test('costs and timers are fixed at cast, and pending enchantments can be countered',()=>{
+ const g=new Game(),p=g.players[0];lay(g,0,123);lay(g,1,127);
+ assert.equal(g.castSeconds(0,9),3);assert.equal(g.castSeconds(0,11),1);
+ assert.equal(g.castSeconds(0,COLLAPSE),6);assert.equal(g.castSeconds(0,124),4);
+ assert.equal(g.cost(0,11),2);assert.equal(g.cost(0,121),4);
+ const foe=g.add(1,'unit',2,4,5);
+ p.hand[0]=9;p.mana=1;
+ assert.ok(g.cast(0,0,4,5));p.mana=2;queue(g,0,9,foe);
+ assert.equal(p.mana,0);const e=g.stack[0];assert.equal(e.due-e.at,1.5);
+ resolveTop(g);assert.equal(foe.hp,7);
+ p.mana=8;queue(g,0,121);queue(g,1,COUNTER);resolveTop(g);
+ assert.ok(!g.field(0,121));assert.ok(p.grave.some(x=>x.id===121));
+});
+test('gravity applies to existing and arriving flyers, sanctuary and abundance affect recovery',()=>{
+ const g=new Game(),a=g.add(1,'unit',3,2,4);
+ lay(g,0,126);const b=g.add(0,'unit',5,2,8);
+ const {flying}=require('./engine');
+ assert.ok(!flying(a)&&!flying(b));lay(g,1,131,null,g.field(0,126));assert.ok(flying(a)&&flying(b));
+ lay(g,0,124);lay(g,1,130);
+ const u=g.add(0,'unit',2,3,8);u.hp=2;g.recover();assert.equal(u.hp,4);
+ for(const p of g.players)p.mana=0;
+ for(const s of [0,1]){g.regenerate(s,g.t-2.5);assert.equal(g.players[s].mana,1.3)}
+});
+test('the pact has one cooldown and death waves resolve once per fallen monster',()=>{
+ const g=new Game(),p=g.players[0];lay(g,0,122);lay(g,1,129);
+ const a=g.add(0,'unit',1,2,5),b=g.add(0,'unit',1,3,5),c=g.add(1,'unit',2,4,5);
+ p.mana=0;b.hp=1;g.hurt(a,3);
+ assert.equal(p.mana,1);assert.equal(b.hp,0);assert.equal(c.hp,c.max-1);
+ assert.equal(g.history.filter(e=>e.kind==='loss').length,2);
+});
+test('march buffs only returning creatures, including a full group',()=>{
+ const g=new Game();lay(g,0,121);
+ const entries=[1,1,3].map(id=>({id}));g.players[0].grave.push(...entries);
+ assert.equal(fromGrave(g,0,RAISE,entries),'');resolveTop(g);
+ assert.ok(g.troops(0).every(u=>u.hp===cards[u.id].hp+1&&u.growth===1));
+ assert.equal(g.add(0,'unit',1,2,4).growth,0);
+});
+
+test('one unit can carry all eight kinds plus repeated gear, with individual seals and removal',()=>{
+ const g=new Game(),p=g.players[0],wolf=g.add(0,'unit',1,2,6);
+ for(const id of [133,134,135,136,137,138,139,140,134,135,136,140])lay(g,0,id,wolf);
+ assert.equal(p.items.length,12);assert.equal(wolf.gearCount,12);assert.equal(p.grave.length,0);
+ assert.equal(wolf.max,19);assert.equal(wolf.hp,19);assert.equal(g.range(wolf),3);
+ assert.ok(Math.abs(g.speed(wolf)-5*1.4**2*.75**2)<1e-7);
+ assert.equal(g.attackPower(wolf),4);wolf.hp=8;assert.equal(g.attackPower(wolf),8);
+ const [a,b]=p.items.filter(x=>x.id===135);
+ lay(g,1,142,null,a);assert.equal(wolf.max,11);assert.equal(wolf.hp,8);
+ g.paused=true;g.advanceReal(30);assert.equal(wolf.max,11);
+ g.t+=10;g.expireSeals();assert.equal(wolf.max,19);assert.equal(wolf.hp,8);
+ lay(g,1,141,null,b);assert.ok(p.items.includes(a)&&!p.items.includes(b));assert.equal(wolf.max,11);
+ assert.equal(g.graveChoices(0,118).length,0);
+});
+test('one feather at a time, persistent inheritance and paid reuse from base',()=>{
+ const g=new Game(),p=g.players[0],wolf=g.add(0,'unit',1,2,6);wolf.card=1;
+ for(const id of [138,138,140,140,135])lay(g,0,id,wolf);
+ g.hurt(wolf,99);assert.equal(wolf.hp,6);assert.equal(wolf.gearCount,4);
+ lay(g,1,COLLAPSE);assert.equal(wolf.hp,6);assert.equal(wolf.gearCount,3);assert.equal(wolf.card,1);
+ g.hurt(wolf,99);assert.equal(wolf.hp,0);assert.ok(p.items.every(a=>!a.owner));
+ assert.deepEqual(p.grave.map(x=>x.id),[138,138,1]);assert.equal(p.items[0].power,2);
+ const heir=g.add(0,'unit',2,3,8);p.mana=0;
+ assert.ok(g.reEquip(0,p.items[0],heir));p.mana=3;
+ assert.ok(g.reEquip(1,p.items[0],heir));assert.equal(g.reEquip(0,p.items[0],heir),'');
+ assert.ok(g.reEquip(0,p.items[0],heir));assert.equal(p.mana,2);assert.equal(g.attackPower(heir),cards[2].atk+2);
+ lay(g,1,131,null,p.items[0]);assert.equal(g.attackPower(heir),cards[2].atk);
+});
+test('each equipped shield cancels a single enemy spell and an area spell passes through',()=>{
+ const g=new Game(),u=g.add(0,'unit',2,3,5);
+ lay(g,0,139,u);lay(g,0,139,u);lay(g,1,9,u);lay(g,1,9,u);
+ assert.equal(u.hp,u.max);assert.ok(g.players[0].items.every(a=>a.spent));
+ lay(g,1,9,u);assert.equal(u.hp,u.max-5);
+ lay(g,0,139,u);queue(g,1,10,u);resolveTop(g);assert.equal(u.hp,u.max-8);
+ assert.equal(g.players[0].items[2].spent,false);
+});
+test('bows enable real ranged hits on flyers and stacked leech heals from actual damage only',()=>{
+ const g=new Game(),wolf=g.add(0,'unit',1,3,6),bird=g.add(1,'unit',3,3,4);
+ assert.ok(g.command(wolf,3,4));for(const id of [136,133,133])lay(g,0,id,wolf);
+ assert.equal(g.command(wolf,3,4),'');wolf.hp=1;bird.hp=1;
+ g.resolve([wolf]);assert.equal(wolf.windup,bird);g.t=wolf.next;g.resolve([wolf]);
+ assert.equal(bird.hp,0);assert.equal(wolf.hp,3);
+});
+test('countered and failed items leave no duplicates, retreat stores equipment without a death bonus',()=>{
+ const g=new Game(),p=g.players[0],u=g.add(0,'unit',1,3,7);u.card=1;
+ queue(g,0,140,u);queue(g,1,COUNTER);resolveTop(g);assert.equal(p.items.length,0);
+ lay(g,0,140,u);queue(g,0,135,u);queue(g,0,RESCUE,u);resolveTop(g);resolveTop(g);
+ assert.equal(p.items.length,1);assert.equal(p.items[0].owner,null);assert.equal(p.items[0].power,1);
+ assert.deepEqual(p.grave.map(a=>a.id),[140,RESCUE,135]);
+ assert.ok(g.events.some(e=>e.reason?.includes('装備先の味方がいなくなりました')));
+});
+test('opposing orders cannot destroy another copy, and the CPU can equip items at its base',()=>{
+ const g=new Game(),u=g.add(1,'unit',1,3,2),p=g.players[1];
+ lay(g,1,140,u);lay(g,1,140,u);const [a,b]=p.items;
+ g.players[0].hand=[141,131];g.players[0].mana=9;
+ assert.equal(g.cast(0,0,null,null,a),'');assert.equal(g.cast(0,1,null,null,a),'');
+ resolveTop(g);assert.deepEqual(p.items,[b]);assert.equal(p.grave.length,1);
+ assert.equal(g.attackPower(u),3);g.hurt(u,99);assert.equal(b.owner,null);
+ const next=g.add(1,'unit',2,4,2);p.mana=1;p.hand=[null,null,null,null,null,null,null];
+ assert.ok(g.tryMagic(1));assert.equal(b.owner,next);assert.equal(p.mana,0);
+});
+test('a shield, sword and armor retain their separate states when ordinary buffs are stripped',()=>{
+ const g=new Game(),u=g.add(0,'unit',2,3,5);
+ lay(g,0,135,u);lay(g,0,140,u);lay(g,0,23,u);lay(g,1,90,u);
+ assert.equal(g.attackPower(u),cards[2].atk+1);assert.equal(u.max,cards[2].hp+8);
+ assert.equal(u.hp,u.max-1);
+});
+test('a slime blasts with its equipped sword before it passes to the next owner',()=>{
+ const g=new Game(),u=g.add(0,'unit',0,3,5),v=g.add(1,'unit',2,3,4);
+ lay(g,0,140,u);const power=g.attackPower(u);
+ g.hurt(u,u.hp,true,u);
+ assert.equal(v.hp,v.max-power);assert.equal(g.players[0].items[0].power,2);
+});
+test('the CPU can break enemy equipment and purge several enemy enchantments',()=>{
+ const g=new Game(),u=g.add(0,'unit',2,3,5),p=g.players[1];
+ lay(g,0,133,u);lay(g,0,124);lay(g,0,125);
+ p.hand=[141];p.mana=6;assert.ok(g.tryMagic(1));resolveTop(g);
+ assert.equal(g.players[0].items.length,0);
+ p.hand=[132];assert.ok(g.tryMagic(1));resolveTop(g);
+ assert.equal(g.effects(0).length,0);
 });
