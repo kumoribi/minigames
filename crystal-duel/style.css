@@ -30,6 +30,8 @@ footer{border-top:2px solid #e3bc77;background:linear-gradient(#0c213e,#060f22);
 .actions{margin:4px 0 7px}
 .actions button{padding:0 9px;white-space:nowrap}
 #guard{border-color:#80ebba;color:#b9ffdd}
+#cancelTarget{border-color:#db9bff;color:#f5d9ff;background:#392358}
+#hint.queued:not(.problem){color:#f1ccff}
 #arrange{border-color:#60dada;color:#9ff}
 #swap{color:#e8caff;border-color:#b598ee}
 #gem[aria-disabled="true"]{color:#aab4c4;background:#263142;border-color:#697587;box-shadow:none}
@@ -446,6 +448,10 @@ header>*{flex-shrink:0}
 
 #focus,#record{display:none}
 #hint{font-size:12px}
+.actions #hint.queued{white-space:pre-line;line-height:1.2;max-height:44px}
+@media(max-width:380px),(orientation:landscape) and (max-width:720px){
+ .actions:has(#cancelTarget:not([hidden])) button{font-size:11px;padding-inline:3px}
+}
 #rival{font-variant-numeric:tabular-nums}
 .card b{top:0;left:0}
 .card.illustrated canvas{

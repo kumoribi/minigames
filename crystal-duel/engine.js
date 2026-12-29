@@ -513,6 +513,7 @@ const Battle = (() => {
         const slot=p.hand.indexOf(null);
         if(slot<0)return '手札満杯';
         p.hand[slot]=target.card;target.card=null;target.hp=0;
+        this.releaseQueuedTarget(target);
       }
       if(id===BIND)this.bindUnit(target,6);
       this.emit('spell',id===18||id===13||id===COLLAPSE?p.base:cell,c.name);
@@ -768,11 +769,32 @@ const Battle = (() => {
       u.guard=!u.guard;u.advance=false;u.escort=null;
       if(u.order?.target)u.order=null;
     }
+    queuedTarget(u){
+      return u?.order?.previous?u.order.target:null;
+    }
+    cancelTarget(u){
+      const previous=u?.order?.previous;
+      if(!previous||this.result!==null)return false;
+      Object.assign(u,previous);
+      if(u.order?.target?.hp<=0)u.order=null;
+      if(u.escort?.hp<=0)u.escort=null;
+      return true;
+    }
+    releaseQueuedTarget(target){
+      for(const u of this.units)if(this.queuedTarget(u)===target)this.cancelTarget(u);
+    }
     command(u,x,y){
       if(!u||u.id===MINION||u.type!=='unit'||u.hp<=0||!inside(x,y)||this.result!==null)return '移動できません';
       const target=this.at(x,y);
       if(target?.s===1-u.s&&target.hidden)return '空き位置を指定してください';
       if(target?.s===1-u.s&&flying(target)&&!flying(u)&&!reaches(u))return '飛行には飛行か到達が必要です';
+      // One replaceable order per unit. Never copy attack timers or the committed strike.
+      if(this.paused&&target&&target.s!==u.s){
+        const previous=u.order?.previous||{order:u.order,advance:u.advance,guard:u.guard,escort:u.escort};
+        u.order={target,previous};
+        u.advance=u.guard=false;u.escort=null;
+        return '';
+      }
       // A move changes the guard post. Attacking or escorting replaces that duty.
       if(target&&target!==u)u.guard=false;
       u.advance=false;u.escort=u.order=null;
@@ -804,6 +826,7 @@ const Battle = (() => {
       if(!u.hp)this.onDestroyed(u);
     }
     onDestroyed(u){
+      this.releaseQueuedTarget(u);
       if(u.type==='gem')this.log(u.s,'晶石が破壊された');
       if(u.type==='unit'&&!u.hidden&&u.id!==MINION)this.log(u.s,cards[u.id].name+'が倒れた');
       if(u.spring){this.players[u.s].grave.push({id:SPRING});u.spring=false}
@@ -974,7 +997,8 @@ const Battle = (() => {
         return route?{route,escort:u.escort}:{blocked:true};
       }
       if(!move&&!u.order?.target&&!u.advance)return {attack:close};
-      if(!move&&close&&!within(u,u.order?.target||close,c.range))return {attack:close};
+      // A paused order outranks incidental enemies, but not a melee pin above.
+      if(!move&&close&&!this.queuedTarget(u)&&!within(u,u.order?.target||close,c.range))return {attack:close};
       if(!move&&u.advance&&close)return {attack:close};
       const goal=move||((u.order?.target?.hp>0)?u.order.target:foes[0]);
       if(!goal)return {};
@@ -987,6 +1011,7 @@ const Battle = (() => {
       if(!move&&within(u,goal,c.range))return {attack:goal};
       const route=this.path(u,goal,move?0:c.range);
       if(!route){
+        if(this.queuedTarget(u))return {blocked:true};
         if(close)return {attack:close};
         if(!move)for(const foe of foes){
           if(foe===goal)continue;
@@ -1012,6 +1037,7 @@ const Battle = (() => {
           }
           u.since=this.t;u.next=this.t+1.5;
         }else if(attack){
+          if(this.queuedTarget(u)===attack)u.order={target:attack};
           u.hidden=false;u.windup=attack;u.since=this.t;u.next=this.t+(u.id===PRIEST||cards[u.id].first ? .25 : .5);
         }
       }

@@ -154,6 +154,61 @@ test('windup, simultaneous counterattack, fatigue and no cooldown bypass',()=>{
  g.command(a,1,6);play(g,2.95);assert.equal(a.x,3);
  g.command(a,3,4);play(g,1.2);assert.equal(a.hp,0);assert.equal(b.hp,0);
 });
+test('a paused order changes the next strike without touching the current one or fatigue',()=>{
+ const g=new Game(),u=g.add(0,'unit',1,3,5),a=g.add(1,'gem',2,3,4),b=g.add(1,'gem',2,4,5);
+ play(g,.05);assert.equal(u.windup,a);
+ g.paused=true;
+ const clock=()=>[g.t,g.nextDraw,u.x,u.y,u.next,u.since,u.hp,a.hp,b.hp,g.players[0].mana];
+ const frozen=clock();
+ assert.equal(g.command(u,b.x,b.y),'');
+ for(let i=0;i<20;i++){g.advanceReal(.5);assert.equal(g.plan(u).attack,a)}
+ assert.deepEqual(clock(),frozen);assert.equal(g.queuedTarget(u),b);
+ play(g,.95);assert.equal(a.hp,12);
+ play(g,.05);assert.equal(a.hp,10);assert.equal(b.hp,12);
+ assert.equal(g.queuedTarget(u),b);assert.equal(u.windup,null);
+ play(g,2.95);assert.equal(u.windup,null);
+ play(g,.05);assert.equal(u.windup,b);assert.equal(g.queuedTarget(u),null);
+ play(g,1);assert.equal(a.hp,10);assert.equal(b.hp,10);
+});
+test('after a bind the reserved enemy takes priority over incidental targets and follows its new position',()=>{
+ for(const s of [0,1]){
+  const g=new Game(),u=g.add(s,'unit',1,2,5),near=g.add(1-s,'gem',2,2,4),far=g.add(1-s,'unit',6,5,5);
+  far.next=100;g.bindUnit(u,2);
+  assert.equal(g.command(u,far.x,far.y),'');far.y=6;
+  assert.equal(g.plan(u).target,far);
+  play(g,1.95);assert.equal(u.x,2);assert.equal(u.y,5);assert.equal(u.windup,null);
+  play(g,.2);assert.ok(u.x>2&&u.y>5);assert.equal(g.queuedTarget(u),far);
+  play(g,4);assert.ok(far.hp<far.max);assert.equal(near.hp,near.max);
+ }
+});
+test('paused targets are independent, replaceable and cancellable without leaking or losing orders',()=>{
+ const g=new Game(),a=g.add(0,'unit',1,1,6),b=g.add(0,'unit',2,4,6);
+ const gem=g.add(1,'gem',5,4,2),foe=g.add(1,'unit',1,3,3),base=g.players[1].base;
+ g.toggleGuard(a);g.command(a,1,7);g.command(b,a.x,a.y);
+ assert.equal(g.command(a,foe.x,foe.y),'');assert.equal(g.command(b,gem.x,gem.y),'');
+ assert.equal(g.visible(gem,0),null);
+ assert.equal(g.command(a,base.x,base.y),'');assert.equal(g.queuedTarget(a),base);
+ assert.equal(g.queuedTarget(b),gem);
+ const flyer=g.add(1,'unit',3,0,1),hidden=g.add(1,'unit',72,6,1);
+ assert.match(g.command(a,flyer.x,flyer.y),/飛行/);assert.ok(g.command(a,hidden.x,hidden.y));
+ assert.equal(g.queuedTarget(a),base);assert.equal(g.cancelTarget(a),true);
+ assert.deepEqual(a.order,{x:1,y:7});assert.equal(a.guard,true);assert.equal(g.cancelTarget(a),false);
+ assert.equal(g.queuedTarget(b),gem);
+ g.hurt(gem,99);assert.equal(g.queuedTarget(b),null);assert.equal(b.escort,a);
+ assert.ok(g.command(g.add(0,'unit',MINION,5,7),base.x,base.y));
+});
+test('a melee pin delays a reservation, and a new tactical command replaces it',()=>{
+ const g=new Game(),u=g.add(0,'unit',1,3,6),pin=g.add(1,'unit',2,3,5),base=g.players[1].base;
+ pin.next=2;
+ const reserve=()=>assert.equal(g.command(u,base.x,base.y),'');
+ reserve();play(g,.05);assert.equal(u.windup,pin);assert.equal(g.queuedTarget(u),base);
+ g.paused=true;
+ g.command(u,1,6);assert.deepEqual(u.order,{x:1,y:6});assert.equal(g.queuedTarget(u),null);
+ reserve();g.toggleGuard(u);assert.equal(g.queuedTarget(u),null);assert.ok(u.guard);
+ reserve();g.advanceArmy(0);assert.equal(g.queuedTarget(u),null);assert.ok(u.advance);
+ assert.equal(u.windup,pin);g.paused=false;reserve();assert.equal(g.queuedTarget(u),null);
+ g.result=1;g.paused=true;assert.ok(g.command(u,base.x,base.y));
+});
 test('retreat can evade melee but an order cannot pass a blocking guard',()=>{
  const g=new Game(),a=g.add(0,'unit',1,3,5),b=g.add(1,'unit',2,3,4);
  a.sleep=0;g.command(a,3,2);play(g,.2);assert.equal(g.blocker(a),b);
@@ -185,6 +240,16 @@ test('counter chains, post-payment tax and last-second response',()=>{
   assert.deepEqual(g.players[0].grave.map(e=>e.id),[mode==='pay'||mode==='decline'?TAX:COUNTER]);
   assert.ok(g.players[1].grave.some(e=>e.id===9));
  }
+});
+test('rescue releases a pending order and a replacement at the same coordinates is not reserved',()=>{
+ const g=new Game(),u=g.add(1,'unit',1,1,2);
+ g.toggleGuard(u);g.players[0].hand[0]=1;
+ assert.equal(g.place(0,0,false,1,7),'');
+ const wolf=g.at(1,7);assert.equal(g.command(u,1,7),'');
+ assert.equal(g.queuedTarget(u),wolf);
+ queue(g,0,RESCUE,wolf);play(g,1.1);
+ assert.equal(wolf.hp,0);g.add(0,'unit',2,1,7);
+ assert.equal(g.queuedTarget(u),null);assert.ok(u.guard);assert.equal(u.order,null);
 });
 test('rescue avoids a bolt with no retargeting. Area spells stay at original coordinates',()=>{
  const g=new Game(),p=g.players[0];p.mana=3;

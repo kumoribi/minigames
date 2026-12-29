@@ -347,15 +347,15 @@ function sync(){
     issue||(source?'移設先の空き位置を選択':aim?'範囲を確認 · 空振りでも消費':
     info?(mode?'晶石化 · 耐久'+info.hp+' · '+info.crystal:info.spell?info.seconds+'秒 · '+info.info:info.info):
     selected?describePlan(selected):canReply?'緑枠の魔法で対応できます':
-    game.t===0?collection.active.name+' · 自陣に召喚 · 速攻は中央も可':game.paused?'停止中 · 配置や指示ができます':'味方を選択して移動・防衛・攻撃');
+    game.t===0?collection.active.name+' · 自陣に召喚 · 速攻は中央も可':game.paused?'停止中 · 味方→敵で攻撃予約':'味方を選択して移動・防衛・攻撃');
   const cooldown=secondsLeft(p.swapAt-game.t);
   const count=p.hand.filter(id=>id!=null).length;
   const draw=game.result!==null?'対戦終了':count>=Battle.HAND_LIMIT?'手札満杯':
     (p.deck.length?'補充 ':'敗北まで ')+secondsLeft(game.nextDraw-game.t)+'秒';
   const gems=game.gems(0).length,bonus=Math.round(game.manaBonus(0)*100),growth=game.capWait();
   const rival=game.players[1],rivalCount=rival.hand.filter(id=>id!=null).length;
-  const queue=castingQueue();
-  const code=[queue,warning,canReply,feedback,game.troops(0).length,rivalCount,Math.floor(rival.mana),rival.deck.length,rival.grave.length,p.deck.length,p.grave.length,gems,bonus,growth,draw,count,game.canRedraw(0),game.beforeStart,cooldown,forming,game.canArrange(),t,wait,cap,Math.floor(p.mana*20),game.paused,game.players[0].base.hp,game.players[1].base.hp,tip,mode,selected?.key,selected?.guard,pick,freeze,!!aim].join('|');
+  const queue=castingQueue(),nextTarget=game.queuedTarget(selected);
+  const code=[queue,warning,canReply,feedback,game.troops(0).length,rivalCount,Math.floor(rival.mana),rival.deck.length,rival.grave.length,p.deck.length,p.grave.length,gems,bonus,growth,draw,count,game.canRedraw(0),game.beforeStart,cooldown,forming,game.canArrange(),t,wait,cap,Math.floor(p.mana*20),game.paused,nextTarget?.key,game.players[0].base.hp,game.players[1].base.hp,tip,mode,selected?.key,selected?.guard,pick,freeze,!!aim].join('|');
   if(code===stamp)return;
   stamp=code;
   $('#stack').hidden=!queue;
@@ -384,6 +384,8 @@ function sync(){
   $('#meter').dataset.freeze='回復停止 '+freeze+'秒';
   $('#march').hidden=!!spell||forming||pick>=0||!!selected||!game.troops(0).length;
   $('#guard').hidden=!selected;
+  $('#cancelTarget').hidden=!nextTarget;
+  $('#hint').classList.toggle('queued',!!nextTarget&&!feedback);
   $('#guard').textContent=selected?.guard?'解除':'防衛';
   $('#guard').setAttribute('aria-pressed',String(!!selected?.guard));
   $('#enemy').textContent=game.players[1].base.hp;$('#mine').textContent=p.base.hp;
@@ -408,6 +410,12 @@ function label(text,x,y,color,font=13){
   ctx.lineWidth=3;ctx.strokeStyle='#071327';ctx.strokeText(text,x,y);ctx.fillStyle=color;ctx.fillText(text,x,y);
 }
 function describePlan(u){
+  const pending=game.queuedTarget(u);
+  if(pending){
+    const status=u.windup?'攻撃準備':u.bound>game.t?'拘束':u.next>game.t?'疲労':'';
+    const wait=status?status+' '+secondsLeft(u.next-game.t)+'秒\n':game.blocker(u)?'足止め中\n':'';
+    return wait+'次 → '+targetName(pending);
+  }
   const stats=u.growth||u.weakened||u.max!==cards[u.id].hp?'攻'+game.attackPower(u)+' 耐'+u.hp+'/'+u.max+' · ':'';
   if(u.windup)return '攻撃準備 · '+secondsLeft(u.next-game.t)+'秒';
   if(u.next>game.t)return '疲労中 · '+secondsLeft(u.next-game.t)+'秒';
@@ -452,6 +460,22 @@ function drawTerritory(card){
     label(forward&&ready?'中立エリア · 召喚可':card&&!forward?'中立エリア · 配置不可':'中立エリア · 速攻のみ',w/2,h/2,'#fff1b0',font);
     label(mode?'自陣 · 晶石化':ready?'自陣 · 召喚可':'自陣 · 召喚・晶石化',w/2,bottom+.62*ch,'#cffaff',font);
   }
+  ctx.restore();
+}
+function drawQueuedTarget(unit,target){
+  const a=unit.screen,b=target.screen;
+  const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1;
+  const bend=Math.min(size*.85,len*.22);
+  const mx=(a.x+b.x)/2-dy/len*bend,my=(a.y+b.y)/2+dx/len*bend;
+  ctx.save();ctx.lineCap='round';
+  ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.quadraticCurveTo(mx,my,b.x,b.y);
+  ctx.setLineDash([size*.13,size*.13]);
+  ctx.strokeStyle='#271034';ctx.lineWidth=5;ctx.stroke();
+  ctx.strokeStyle='#e4a1ff';ctx.lineWidth=2.5;ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.beginPath();ctx.arc(b.x,b.y,size*.47,0,Math.PI*2);
+  ctx.lineWidth=5;ctx.strokeStyle='#361342';ctx.stroke();
+  ctx.lineWidth=2.5;ctx.strokeStyle='#e4a1ff';ctx.stroke();
   ctx.restore();
 }
 function draw(){
@@ -530,7 +554,13 @@ function draw(){
     if(u===selected)plans.set(u,game.plan(u));
     else if(u.type==='unit'&&u.next>game.t&&u.next-game.t<=.21)plans.set(u,game.plan(u));
   }
-  if(selected)CombatView.tactics(selected,plans.get(selected));
+  if(selected){
+    const plan=plans.get(selected),pending=game.queuedTarget(selected);
+    // Red denotes the committed attack. The violet line can change independently.
+    const preview=pending&&!selected.windup&&(plan.attack===pending||plan.target===pending);
+    CombatView.tactics(selected,preview?{...plan,attack:null,target:null}:plan);
+    if(pending&&visible.includes(pending))drawQueuedTarget(selected,pending);
+  }
   for(const u of visible){
     const {x,y}=u.screen;
     const plan=plans.get(u);
@@ -736,6 +766,14 @@ $('#arrange').onclick=()=>{
   const enter=!forming;
   choose(-1);mode=false;forming=enter;dirty=true;sync();
 };
+function giveOrder(pos,unit){
+  const target=unit?.s?unit:pos;
+  const error=game.command(selected,target.x,target.y);
+  until=0;
+  if(error)note(error,true);
+  else if(selected.escort)note('護衛を開始');
+  dirty=true;sync();
+}
 function tap(e){
   const pos=boardCell(e);if(!pos)return;
   const {x,y}=pos;
@@ -767,8 +805,7 @@ function tap(e){
     selected=selected===u?null:u;
     if(selected)note(cards[u.id].name+' · 移動先か攻撃する敵を指定');
   }else if(selected&&(!u||u.s)){
-    const err=game.command(selected,u?.x??x,u?.y??y);
-    if(err)note(err,true);
+    giveOrder(pos,u);
   }else if(u){
     const id=game.visible(u,0);
     if(u.type==='gem'&&!u.s){
@@ -833,11 +870,7 @@ document.addEventListener('pointerup',e=>{
   if(!d.card&&pick<0&&d.unit?.id===MINION&&!d.unit.s){note('ミニオンは自動で進軍します');return}
   if(d.moved&&d.unit&&d.unit===selected&&pick<0){
     const pos=boardCell(e);
-    if(pos){
-      const error=game.command(selected,pos.x,pos.y);
-      if(error)note(error,true);else if(selected.escort)note('護衛を開始');
-      dirty=true;sync();
-    }
+    if(pos)giveOrder(pos,hit(e));
     return;
   }
   if(!d.card&&!d.moved&&d.unit&&d.unit.hp>0&&d.unit.s===0&&d.unit.type==="unit"&&pick<0){selected=selected===d.unit?null:d.unit;until=0;return}
@@ -855,6 +888,10 @@ window.addEventListener('blur',abortDrag);
 $('#summon').onclick=()=>{mode=false;selected=null;until=0;if(pick<0)note('自陣に召喚 · 速攻は中立エリアも可')};
 $('#gem').onclick=()=>{if(game.gems(0).length>=Battle.GEM_LIMIT){mode=true;choose(-1);note('晶石は4個まで · 召喚するには「召喚」を選択');return}mode=true;selected=null;until=0;if(pick<0)note('カードを選んで自陣に晶石を配置')};
 $('#run').onclick=()=>{if(game.result===null){forming=false;held=null;game.beforeStart=false;game.formationOpen=false;game.paused=!game.paused;until=0;acc=0;dirty=true;sync()}};
+$('#cancelTarget').onclick=()=>{
+  if(!game.cancelTarget(selected))return;
+  note('攻撃予約を取り消しました');dirty=true;sync();
+};
 $('#guard').onclick=()=>{
   if(!selected||game.result!==null)return;
   game.toggleGuard(selected);
@@ -945,6 +982,8 @@ function panel(help=false){
     '<b>② マナ上限と晶石</b><p>マナ上限は3から30秒ごとに1増え、3分30秒で最大10。↑は次の上昇までの秒数です。基本は5秒で1回復。晶石1個につき回復速度＋15％、各軍4個まで（泉を除き最大＋60％）。晶石化は無料で15秒に1回。魔力遮断中はその晶石の加速も停止。破壊されてもマナ上限と保有マナは減りません。</p>'+
     '<b>混雑時の移動</b><p>味方の駒と晶石を通過できます。移動先が埋まった場合は近くの空き位置へ。敵や本陣は迂回し、道が塞がっても指示を維持します。味方のいる場所へ移動するには駒をドラッグしてください。</p><b>晶石とミニオン</b><p>分裂スライムの晶石だけが30秒ごとにミニオンを1体生産します（各軍4体）。赤竜の晶石は8秒ごとに砲撃。氷狼は移動補助、岩の守護者は防御。魔力遮断で固有能力とマナ加速が停止します。晶脈の泉は付与先が壊れるまで有効です。</p>'+
     '<b>③ 味方を動かす</b><p>味方を選び、空き位置で移動、敵で追跡攻撃。ドラッグも可能。通常はその場で迎撃。味方にドラッグで護衛。未選択で「進撃」を押すと全軍が前進します。召喚は同時に9体まで。</p>'+
+    '<p><b>停止中に次の攻撃を予約</b>　味方を選んで敵・敵晶石・敵本陣をタップするか、味方からドラッグします。紫の破線と輪が次の標的です。各ユニットに1件ずつ予約でき、別の敵を指定すると上書きします。「予約取消」で元の指示に戻ります。</p>'+
+    '<p>準備中の一撃は赤い矢印の相手に放ちます。再開後、疲労や拘束が解けたら予約した敵を優先します。足止め中は先に迎撃し、予約を維持します。移動・護衛・防衛・全軍進撃を指示すると予約は解除されます。</p>'+
     '<p>全方向に連続移動します。距離1にかかる時間は6秒÷速度です。氷狼は1.2秒、岩の守護者は6秒です。</p>'+
     '<b>戦闘の見方</b><p>味方を選ぶと金色の円が射程、水色の破線が現在の経路、赤い矢印と四隅の印が攻撃対象です。経路は敵や障害物に応じて変わります。耐久の下の金色ゲージは次の行動までの準備。射程内なら満タンで攻撃します。攻撃準備（！）1秒、攻撃後は3秒間疲労（休）。近接の迎撃中は相手を足止めしますが、後退は可能。速攻以外は召喚直後の0.9秒は移動できません。同時に攻撃できる相手とは相打ちも起こります。</p>'+
     '<b>④ 緑の範囲で回復・防衛</b><p>味方を選ぶと回復範囲が緑に光ります。晶石から半径2、本陣から半径1以内の味方モンスター全員が6秒ごとに耐久＋1。晶石自身も攻撃中を含め6秒ごとに耐久＋1。範囲が重なっても1回です。魔力遮断中は自己回復が止まり、本陣は回復しません。若葉の精は半径2以内で耐久割合が最も低い味方モンスターか晶石1体を即座に2回復します。自身と本陣は対象外。回復に成功すると葉を広げ、次の回復まで12秒待ちます。進撃時に負傷した味方を追い、対象がいなければ攻撃します。手動指示を優先し、防衛中と晶石化中は追従しません。</p>'+
