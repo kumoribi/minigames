@@ -359,6 +359,7 @@ function levelName() {
 
 function showTitle(focusHeading = true) {
   clearInterval(timer);
+  resetGlow();
   round++;
   locked = started = false;
   selected = null;
@@ -393,6 +394,7 @@ function newGame() {
   $('#level-name').textContent = levelName();
   $('.rules').open = false;
   window.scrollTo(0,0);
+  resetGlow();
   round++;
   resetIdle();
   loadAuto();
@@ -421,6 +423,7 @@ function newGame() {
   restartDialog.hidden = true;
   effectLayer.replaceChildren();
   confetti.replaceChildren();
+  $('#blossoms').replaceChildren();
   const boardNumber = Math.floor(100000 + Math.random() * 900000);
   document.querySelector('#board-id').textContent = `山 #${boardNumber}`;
 
@@ -621,9 +624,19 @@ function relativeCenter(element) {
   return { x: (rect.left + rect.right) / 2 - boardRect.left, y: (rect.top + rect.bottom) / 2 - boardRect.top };
 }
 
+let glowTimer;
+function resetGlow() {
+  clearTimeout(glowTimer);
+  delete board.dataset.glow;
+}
+
 function showMatchEffects(pair, value, gold) {
+  resetGlow();
+  if (reduceMotion.matches) return;
+  board.dataset.glow = gold ? 'gold' : String(effectTier(value));
+  glowTimer = setTimeout(resetGlow, 880);
   const tier = effectTier(value);
-  const hue = gold ? 46 : tier === 3 ? 155 : tier === 4 ? 48 : 43;
+  const hue = gold ? 43 : [0, 202, 170, 147, 47][tier];
   const [a, b] = pair.map(relativeCenter);
   const center = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
   const distance = Math.hypot(b.x - a.x, b.y - a.y);
@@ -643,15 +656,18 @@ function showMatchEffects(pair, value, gold) {
   ring.style.setProperty('--ring-width', `${3 + tier}px`);
   ring.style.setProperty('--ring-scale', 1.75 + tier * .18);
 
-  const sparkCount = reduceMotion.matches ? 0 : 8 + tier * 3;
+  const sparkCount = gold ? 24 : 8 + tier * 3;
+  const radius = Math.min(145, Math.min(board.clientWidth, board.clientHeight) * .32);
   for (let index = 0; index < sparkCount; index++) {
     const spark = addEffect('match-spark');
+    if (gold && index % 2 === 0) spark.classList.add('comet');
+    else if (index % 3 !== 1 || gold) spark.classList.add('star');
     spark.style.left = `${center.x}px`;
     spark.style.top = `${center.y}px`;
     spark.style.setProperty('--a', `${index * 360 / sparkCount + Math.random() * 8}deg`);
-    spark.style.setProperty('--d', `${38 + tier * 8 + Math.random() * 24}px`);
+    spark.style.setProperty('--d', `${radius * (.35 + tier * .085 + Math.random() * .29)}px`);
     spark.style.setProperty('--effect-hue', hue);
-    spark.style.setProperty('--spark-size', `${4 + Math.random() * 3 + tier * .35}px`);
+    spark.style.setProperty('--spark-size', `${7 + Math.random() * 5 + tier * 1.6}px`);
   }
 }
 
@@ -684,6 +700,7 @@ function undo() {
   if (locked) return;
   const previous = history.pop();
   if (!previous) return;
+  resetGlow();
   tiles = previous.tiles;
   peak = previous.peak;
   score = previous.score;
@@ -718,6 +735,7 @@ function reshuffle() {
       }
     }
   }
+  resetGlow();
   usedShuffle = true;
   lastMatch = 0;
   selected = null;
@@ -756,21 +774,19 @@ function cancelChange() {
   resetIdle();
 }
 
-function makeConfetti() {
+function showerPetals() {
   if (reduceMotion.matches) return;
-  const colors = ['#f7d774', '#fff4bd', '#73d3a3', '#de765e', '#81b8df'];
-  for (let index = 0; index < 34; index++) {
-    const piece = document.createElement('i');
-    const angle = Math.random() * Math.PI * 2;
-    const distance = 110 + Math.random() * 210;
-    piece.style.setProperty('--c', colors[index % colors.length]);
-    piece.style.setProperty('--dx', `${Math.cos(angle) * distance}px`);
-    piece.style.setProperty('--dy', `${Math.sin(angle) * distance + 90}px`);
-    piece.style.setProperty('--spin', `${540 + Math.random() * 720}deg`);
-    piece.style.setProperty('--w', `${5 + Math.random() * 6}px`);
-    piece.style.setProperty('--h', `${9 + Math.random() * 12}px`);
-    confetti.append(piece);
-    setTimeout(() => piece.remove(), 1500);
+  const count = Math.min(42, MAX_EFFECTS - effectLayer.childElementCount);
+  for (let i = 0; i < count; i++) {
+    const petal = document.createElement('i');
+    petal.style.left = ((i + Math.random()) / count * 100) + '%';
+    petal.style.setProperty('--size', (10 + Math.random() * 13) + 'px');
+    petal.style.setProperty('--sway', (i % 2 ? 1 : -1) * (20 + Math.random() * 62) + 'px');
+    petal.style.setProperty('--spin', (130 + Math.random() * 340) + 'deg');
+    petal.style.animationDelay = (Math.random() * .38 - .22) + 's';
+    const layer = i % 3 === 0 ? $('#blossoms') : confetti;
+    layer.append(petal);
+    setTimeout(() => petal.remove(), 1600);
   }
 }
 
@@ -795,7 +811,6 @@ function complete() {
   clearInterval(timer);
 
   locked = true;
-  makeConfetti();
   playSound('clear');
   vibrate([28, 45, 28]);
   document.querySelector('#result').textContent = `${Math.floor(seconds / 60)}分${seconds % 60}秒・${score.toLocaleString('ja-JP')}点`;
@@ -803,6 +818,7 @@ function complete() {
   setTimeout(() => {
     gameScreen.inert = true;
     clearDialog.hidden = false;
+    showerPetals();
     document.querySelector('#again').focus();
   }, reduceMotion.matches ? 40 : 620);
 }

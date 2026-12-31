@@ -136,6 +136,32 @@ with sync_playwright() as engine:
     page.click("#gallery form button")
     page.click('[data-level="easy"]')
     assert js("progress.hard.score > 0 && !$('#auto').checked")
+    # Effects are decorative. They must leave the same targets clickable.
+    for width, height in [(390, 844), (1280, 840)]:
+        page.set_viewport_size({"width": width, "height": height})
+        page.emulate_media(reduced_motion="no-preference")
+        page.wait_for_function("!reduceMotion.matches")
+        for count, gold, rim in [(1, False, '1'), (2, False, '2'), (3, False, '3'),
+                                 (5, False, '4'), (1, True, 'gold')]:
+            info = js("""([count,gold]) => {
+                effectLayer.replaceChildren();
+                const pair = [...board.querySelectorAll('.free')].slice(0,2);
+                showMatchEffects(pair,count,gold);
+                const r = pair[0].getBoundingClientRect();
+                return [board.dataset.glow, !!board.querySelector('.star'),
+                        !!board.querySelector('.comet'),
+                        document.elementFromPoint(r.x+r.width/2,r.y+r.height/2).closest('.tile') === pair[0]];
+            }""", [count,gold])
+            assert info == [rim, True, gold, True]
+        js("for(let i=0;i<6;i++) showMatchEffects([...board.querySelectorAll('.free')].slice(0,2),5,true)")
+        assert js("effectLayer.childElementCount <= 64")
+        js("newGame();showerPetals()")
+        assert js("confetti.childElementCount === 28 && $('#blossoms').childElementCount === 14 && !board.dataset.glow")
+        js("newGame()")
+        page.emulate_media(reduced_motion="reduce")
+        page.wait_for_function("reduceMotion.matches")
+        js("showMatchEffects([...board.querySelectorAll('.free')].slice(0,2),5,true);showerPetals()")
+        assert js("!confetti.childElementCount && !$('#blossoms').childElementCount && !effectLayer.childElementCount && !board.dataset.glow")
     assert not errors, errors
     browser.close()
     print("PASS")
