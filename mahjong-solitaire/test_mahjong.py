@@ -15,13 +15,21 @@ with sync_playwright() as engine:
     js = page.evaluate
     assert js("new Set(F.map(picture)).size === 18")
     assert js("F.slice(7,10).every(f => picture(f).includes('萬') && !picture(f).includes('万'))")
+    assert js("!titleScreen.hidden && !tiles.length && !started && seconds===0")
+    assert page.locator("#levels button").count() == 3
+    assert page.locator("#difficulty").count() == 0
     page.click("#type-size")
     page.reload()
     assert js("document.documentElement.classList.contains('large')")
     for width, height in [(320, 640), (390, 844), (430, 920), (844, 390), (1280, 840)]:
         page.set_viewport_size({"width": width, "height": height})
         for level, count in [("hard", 108), ("normal", 72), ("easy", 36)]:
-            page.select_option("#difficulty", level)
+            if js("titleScreen.hidden"):
+                page.click("#to-title")
+            assert js("!titleScreen.hidden && document.documentElement.scrollWidth <= innerWidth")
+            assert js("Array.from(levelButtons).every(b=>b.offsetHeight>=44 && b.scrollWidth<=b.clientWidth)")
+            page.click(f'[data-level="{level}"]')
+            assert js("titleScreen.hidden && !started && seconds===0")
             assert page.locator(".tile").count() == count
             assert js("document.documentElement.scrollWidth <= innerWidth")
             assert js("availablePairs()>0 && !locked")
@@ -57,16 +65,29 @@ with sync_playwright() as engine:
     page.click("#shuffle")
     page.click("#undo")
     assert js("score===0 && activeTiles().length===36 && peak===0")
+    page.click("#to-title")
+    assert js("paused() && !restartDialog.hidden")
+    page.keyboard.press("Escape")
+    assert js("started && !gameScreen.inert && activeTiles().length===36")
+    page.click("#to-title")
+    page.click("#restart-confirm")
+    assert js("!titleScreen.hidden && tiles.length===0 && !started")
+    page.click('[data-level="easy"]')
+    page.locator(".free").first.click()
     page.click("#restart")
     page.click("#restart-cancel")
     assert js("started")
     # A vertical stack cannot be fixed by swapping faces.
-    js("""tiles=tiles.slice(0,2).map((t,z)=>({...t,z,x2:0,y2:0,face:F[0]}));render()""")
+    js("""selected=null;tiles=tiles.slice(0,2).map((t,z)=>({...t,z,x2:0,y2:0,face:F[0]}));render()""")
     assert js("!availablePairs() && $('#shuffle').classList.contains('guide')")
     page.click("#shuffle")
     assert js("availablePairs()===1")
     for index, level in enumerate(["easy", "normal", "hard", "easy", "easy", "easy"]):
-        js(f"level='{level}';difficulty.value=level;newGame()")
+        if js("titleScreen.hidden"):
+            page.click("#to-title")
+            if page.is_visible("#restart-confirm"):
+                page.click("#restart-confirm")
+        page.click(f'[data-level="{level}"]')
         js("""async () => {
           for(let i=0; i<65 && activeTiles().length; i++) {
             if (!availablePairs()) reshuffle();
@@ -81,10 +102,19 @@ with sync_playwright() as engine:
         }""")
         page.wait_for_selector("#again", timeout=2500)
         assert js("activeTiles().length===0 && progress.count") == index+1
-        page.click("#again")
+        if index % 2:
+            page.click("#clear-title-button")
+            assert js("!titleScreen.hidden && !started && !locked")
+        else:
+            page.click("#again")
+            assert js("level") == level
+            assert js("!started && !locked && titleScreen.hidden")
     page.reload()
+    assert page.locator('[data-level="easy"] small').inner_text() == "前回"
     page.click("#album")
     assert page.locator("#pictures button:enabled").count() == 6
+    page.click("#gallery form button")
+    page.click('[data-level="easy"]')
     assert js("progress.hard.score > 0 && !$('#auto').checked")
     assert not errors, errors
     browser.close()

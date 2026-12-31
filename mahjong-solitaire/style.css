@@ -18,16 +18,14 @@ button:disabled { cursor:default; background:#1b304a; color:#b0bfd2; border-colo
 button:not(:disabled):active { filter:brightness(.9) }
 :focus-visible { outline:3px solid #79edff; outline-offset:2px }
 .game-shell { width:min(100%,680px); margin:auto; padding:max(10px,env(safe-area-inset-top)) 10px max(20px,env(safe-area-inset-bottom)); display:grid; grid-template-columns:minmax(0,1fr); gap:10px }
-.hero,.setup-card,.extras,#gallery form,.difficulty-label { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap }
+.hero,.setup-card,.extras,#gallery form{ display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap }
 .hero div { margin-right:auto }
 h1 { font-size:clamp(21px,6vw,32px); margin:0; letter-spacing:.02em }
-h1::before { content:""; display:inline-block; width:.57em; height:.8em; margin:0 .45em 0 .14em; border-radius:.13em; background:linear-gradient(white 72%,#ffce54 72%); box-shadow:-.14em .1em 0 #79d8e3; transform:rotate(10deg) }
+.hero h1::before { content:""; display:inline-block; width:.57em; height:.8em; margin:0 .45em 0 .14em; border-radius:.13em; background:linear-gradient(white 72%,#ffce54 72%); box-shadow:-.14em .1em 0 #79d8e3; transform:rotate(10deg) }
 #sound { width:46px; padding:0; font-size:22px }
 #type-size { font-size:17px; padding:4px 9px }
 #type-size[aria-pressed=true] { color:#092543; background:white }
 .setup-card { font-size:1.05rem }
-.difficulty-label { font-weight:bold }
-.difficulty-label select { color:#102843; background:#f1f7ff; max-width:100%; padding-inline:8px }
 #album { color:var(--gold); border-color:#c8ac65 }
 .status-grid { display:grid; grid-template-columns:1fr 1.25fr 1.25fr 1fr; background:#081c36; border-radius:14px; padding:7px 0; text-align:center }
 .status-grid>div+div { border-left:1px solid #486481 }
@@ -85,13 +83,12 @@ h1::before { content:""; display:inline-block; width:.57em; height:.8em; margin:
 .painting { background:#163e34 url("views.webp") no-repeat; background-size:300% 200% }
 #view { position:absolute; inset:0; transition:opacity .45s; pointer-events:none }
 @media(max-width:520px) {
-  .difficulty-label span { display:none }
   .hero { gap:4px }
 }
 @media(max-width:370px) {
   .game-shell { padding-inline:6px; gap:8px }
   h1 { font-size:20px }
-  h1::before { display:none }
+  .hero h1::before { display:none }
   .setup-card { gap:4px; font-size:1rem }
   #album { padding-inline:6px }
   .actions button { gap:4px }
@@ -104,7 +101,7 @@ h1::before { content:""; display:inline-block; width:.57em; height:.8em; margin:
   .large .actions svg { display:none }
   .large .actions button { font-size:1.07rem }
   .large .setup-card { font-size:1rem }
-  .large #album { margin-left:auto }
+  .large .setup-card #album { margin-left:auto }
 }
 @media(min-width:900px), (orientation:landscape) and (min-width:700px) and (max-height:520px) {
   .game-shell { max-width:1200px; width:98%; grid-template-columns:minmax(0,1.85fr) minmax(310px,1fr); align-items:center; gap:12px 24px }
@@ -112,7 +109,6 @@ h1::before { content:""; display:inline-block; width:.57em; height:.8em; margin:
   #board { grid-area:2/1/9/2; align-self:start; position:sticky; top:8px }
   .game-shell>:not(.hero):not(#board) { grid-column:2 }
   .setup-card { grid-row:2 }
-  .difficulty-label span { display:none }
   .status-grid { grid-row:3 }
   .progress-track { grid-row:4 }
   .prompt { grid-row:5; min-height:112px }
@@ -160,4 +156,90 @@ h1::before { content:""; display:inline-block; width:.57em; height:.8em; margin:
   35% { transform: translateY(-14px) scale(1.12); filter: brightness(1.45); }
   75% { transform: translate(var(--dx), var(--dy)) scale(.87); opacity: 1; }
   100% { transform: translate(var(--dx), var(--dy)) scale(.52); rotate: var(--vanish-rotate, 6deg); opacity: 0; }
+}
+
+/* Title and difficulty selection */
+#title-screen {
+  width:min(100%,560px); margin:auto; min-height:100svh;
+  display:flex; flex-direction:column; justify-content:center;
+  background:#081c36; box-shadow:0 0 70px #0004;
+}
+.title-art {
+  position:relative; isolation:isolate; overflow:hidden; text-align:center;
+  padding:clamp(78px,16svh,168px) 6px 10px;
+}
+.title-art::before {
+  content:""; position:absolute; z-index:-2; inset:-17% 0 auto;
+  aspect-ratio:1; background:url("views.webp") 0 0/300% 200% no-repeat;
+}
+.title-art::after {
+  content:""; position:absolute; z-index:-1; inset:0;
+  background:linear-gradient(transparent 22%,#081c3633 38%,#081c36f5 78%,#081c36);
+}
+#title-tiles { display:flex; justify-content:center; align-items:center; gap:3px; margin-bottom:14px }
+#title-tiles span {
+  width:clamp(51px,8.8svh,83px); aspect-ratio:.78; display:grid; place-items:center;
+  background:linear-gradient(white,#fffaeb); border:2px solid white; border-radius:13%;
+  box-shadow:0 4px #abc6c7,0 7px #34767c,0 12px 18px #00163388;
+  transform:rotate(-15deg); transform-origin:bottom;
+}
+#title-tiles span:nth-child(2) { transform:translateY(-11%) scale(1.08); z-index:1 }
+#title-tiles span:last-child { transform:rotate(15deg) }
+#title-tiles svg { width:96%; font-family:Arial,"Hiragino Sans","Yu Gothic","Noto Sans CJK JP",sans-serif; font-weight:900 }
+.title-art h1 { color:#fff8df; font-size:clamp(32px,9.2vw,48px); letter-spacing:.04em; text-shadow:0 3px 5px #041124; line-height:1.35 }
+.title-art p { margin:6px 0 0; font-size:1.1rem; font-weight:700 }
+.title-menu { padding:8px clamp(14px,5vw,36px) max(8px,env(safe-area-inset-bottom)) }
+#level-heading { margin:0 0 13px; font-size:1.1rem; text-align:center; color:var(--gold); outline:none; display:flex; align-items:center; gap:12px; justify-content:center }
+#level-heading::before,#level-heading::after { content:""; height:1px; flex:1; background:#b8a16b }
+#levels { display:grid; gap:12px }
+#levels button {
+  display:grid; grid-template-columns:auto 1fr auto auto; align-items:center; gap:8px;
+  padding:10px 16px; min-height:clamp(62px,8.4svh,80px); text-align:left;
+  border:2px solid #fff; border-radius:16px; color:#102949; background:#f7fbff;
+  box-shadow:0 4px #a8bfda; font-size:1.15rem;
+}
+#levels button:first-child { background:#ffdf7e; border-color:#fff1b4; box-shadow:0 4px #c18e31 }
+#levels strong { grid-row:1; grid-column:1; font-size:1.32rem; font-weight:850 }
+#levels small { white-space:nowrap; grid-column:2; grid-row:1; justify-self:start; font-size:.85rem; background:#19395f; color:white; padding:2px 7px; border-radius:7px }
+#levels span { grid-column:3; grid-row:1; font-variant-numeric:tabular-nums }
+#levels button::after { grid-column:4; grid-row:1; content:""; width:10px; height:10px; border:solid currentColor; border-width:3px 3px 0 0; transform:rotate(45deg); margin-inline:4px }
+#levels button:active { transform:translateY(2px) }
+#title-tools { margin:22px 0 4px; display:flex; align-items:center; justify-content:center; gap:8px; flex-wrap:wrap }
+#title-tools #album { font-size:1.05rem; margin-left:auto }
+.title-menu .back-link { justify-content:center }
+.setup-card #level-name { flex:1; text-align:center; font-size:1rem; outline:none }
+.setup-card button { padding-inline:8px; font-size:1rem }
+@media(max-width:480px) {
+  .setup-card #level-name { order:3; flex-basis:100%; text-align:left; font-size:.95rem }
+  .setup-card #level-name::before { content:"難易度　"; color:var(--muted) }
+}
+@media(max-width:400px) {
+  #levels button { gap:4px; padding-inline:10px }
+  #levels small { font-size:.8rem; padding-inline:4px }
+  #levels strong { font-size:1.22rem }
+  #title-tools { gap:4px }
+  #title-tools #album { font-size:1rem; padding-inline:6px }
+}
+@media(max-width:355px) {
+  .large #levels small { grid-column:1; grid-row:2 }
+  .large #title-tools #album { margin-inline:auto }
+  .title-menu { padding-inline:10px }
+}
+@media(min-width:920px), (min-width:680px) and (orientation:landscape) and (max-height:540px) {
+  #title-screen { display:grid; grid-template-columns:1.12fr 1fr; width:min(100%,1110px); min-height:min(100svh,680px); border-radius:24px; overflow:hidden; margin-block:max(0px,50svh - 340px) }
+  .title-art { display:flex; flex-direction:column; justify-content:end; padding:24px 8px 12% }
+  .title-art::before { inset:0; aspect-ratio:auto; background-size:300% 200% }
+  .title-art::after { background:linear-gradient(transparent 28%,#081c3630 44%,#081c36 100%) }
+  .title-art h1 { font-size:clamp(32px,4vw,48px) }
+  .title-menu { align-self:center; padding:24px clamp(12px,3vw,38px) }
+}
+@media(orientation:landscape) and (max-height:540px) {
+  .title-menu { padding:10px 14px }
+  #levels { gap:9px }
+  #levels button { gap:4px }
+  #levels small { padding-inline:4px; font-size:.8rem }
+  #levels button { min-height:50px; padding:4px 10px }
+  #title-tools { margin-top:15px }
+  .title-art { padding-bottom:6% }
+  #level-heading { margin-bottom:8px }
 }

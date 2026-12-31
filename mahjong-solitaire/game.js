@@ -20,7 +20,9 @@ const board = document.querySelector('#board');
 const effectLayer = document.querySelector('#effect-layer');
 const confetti = document.querySelector('#confetti');
 const msg = document.querySelector('#message');
-const difficulty = document.querySelector('#difficulty');
+const titleScreen = document.querySelector('#title-screen');
+const gameScreen = document.querySelector('.game-shell');
+const levelButtons = document.querySelectorAll('#levels button');
 const soundButton = document.querySelector('#sound');
 const restartDialog = document.querySelector('#restart-dialog');
 const clearDialog = document.querySelector('#dialog');
@@ -39,11 +41,12 @@ let combo = 0;
 
 let totalTiles = 0;
 let audioContext = null;
-let level = readSetting('mahjong-level') || 'easy';
+let lastLevel = readSetting('mahjong-level');
+let level = lastLevel || 'easy';
 let feedbackOn = readSetting('mahjong-feedback') === 'on';
 
 if (!Object.hasOwn(CFG, level)) level = 'easy';
-difficulty.value = level;
+
 
 const $ = selector => document.querySelector(selector);
 const scenes = ['桜の庭園', '紅葉の五重塔', '雪の温泉街', '夏の海', '月夜の竹林', '錦鯉の池'];
@@ -83,7 +86,7 @@ $('#album').onclick = () => {
     $('#pictures').append(b);
   });
   const r = progress[level];
-  $('#best').textContent = r ? difficulty.selectedOptions[0].text + ' の記録　' + r.score.toLocaleString() + '点・' + r.time + '秒・' + r.peak + 'コンボ' : '';
+  $('#best').textContent = r ? levelName() + ' の記録　' + r.score.toLocaleString() + '点・' + r.time + '秒・' + r.peak + 'コンボ' : '';
   $('#gallery').showModal();
 };
 function resetIdle() {
@@ -92,7 +95,7 @@ function resetIdle() {
   $('#hint').classList.remove('guide');
   board.querySelectorAll('.hint,.lift').forEach(b => b.classList.remove('hint','lift'));
 }
-function paused() { return document.hidden || $('#gallery').open || !restartDialog.hidden; }
+function paused() { return !titleScreen.hidden || document.hidden || $('#gallery').open || !restartDialog.hidden; }
 function idle() {
   if (!$('#auto').checked || locked || paused() || board.classList.contains('stuck')) return;
   const stage = Math.min(3, Math.floor((Date.now() - idleSince) / 10000));
@@ -342,7 +345,48 @@ function vibrate(pattern) {
   if (feedbackOn && !reduceMotion.matches && navigator.vibrate) navigator.vibrate(pattern);
 }
 
+const sharedTools = [$('#type-size'), soundButton, $('#album')];
+function levelName() {
+  const button = $('#levels [data-level="' + level + '"]');
+  return button.querySelector('strong').textContent + '・' + button.querySelector('span').textContent;
+}
+
+function showTitle(focusHeading = true) {
+  clearInterval(timer);
+  round++;
+  locked = started = false;
+  selected = null;
+  tiles = [];
+  history = [];
+  seconds = 0;
+  board.querySelectorAll('.tile').forEach(node => node.remove());
+  gameScreen.hidden = true;
+  gameScreen.inert = false;
+  restartDialog.hidden = clearDialog.hidden = true;
+  titleScreen.hidden = false;
+  $('#title-tools').append(...sharedTools);
+  albumCount();
+  for (const button of levelButtons) {
+    button.querySelector('small')?.remove();
+    if (button.dataset.level === lastLevel) {
+      const tag = document.createElement('small');
+      tag.textContent = '前回';
+      button.append(tag);
+    }
+  }
+  if (focusHeading) $('#level-heading').focus({preventScroll:true});
+  window.scrollTo(0,0);
+}
+
 function newGame() {
+  titleScreen.hidden = true;
+  gameScreen.hidden = false;
+  gameScreen.inert = false;
+  $('.hero').append($('#type-size'), soundButton);
+  $('.setup-card').append($('#album'));
+  $('#level-name').textContent = levelName();
+  $('.rules').open = false;
+  window.scrollTo(0,0);
   round++;
   resetIdle();
   loadAuto();
@@ -351,7 +395,7 @@ function newGame() {
   paint($('#view'), scene);
   peak = 0;
   usedHint = usedShuffle = false;
-  difficulty.disabled = false;
+
   $('#combo').classList.remove('show');
   clearInterval(timer);
 
@@ -378,6 +422,8 @@ function newGame() {
   board.classList.remove('endgame', 'shuffling');
   setMessage('同じ絵を2枚選ぼう');
   render();
+  $('#level-name').tabIndex = -1;
+  $('#level-name').focus({preventScroll:true});
 }
 
 function render() {
@@ -513,7 +559,7 @@ function choose(tile, element) {
   const gold = tile.face === treasure;
   const final = activeTiles().length === 2;
   const currentRound = round;
-  difficulty.disabled = true;
+
   combo = lastMatch && Date.now() - lastMatch <= windows[level] ? combo + 1 : 1;
   lastMatch = Date.now();
   peak = Math.max(combo, peak);
@@ -539,7 +585,7 @@ function choose(tile, element) {
     if (round !== currentRound) return;
     first.active = tile.active = false;
     locked = false;
-    difficulty.disabled = false;
+
     resetIdle();
     const opened = render();
     if (final) return complete();
@@ -698,14 +744,27 @@ function reshuffle() {
   playSound('shuffle');
 }
 
-function requestRestart() {
+let leaving = false;
+function requestChange(toTitle) {
   if (locked) return;
-  if (started || activeTiles().length < totalTiles) {
-    restartDialog.hidden = false;
-    document.querySelector('#restart-confirm').focus();
-  } else {
-    newGame();
+  if (!started && activeTiles().length === totalTiles) {
+    if (toTitle) showTitle();
+    else newGame();
+    return;
   }
+  leaving = toTitle;
+  $('#restart-title').textContent = leaving ? 'タイトルに戻りますか？' : '新しい山にしますか？';
+  $('#restart-confirm').textContent = leaving ? 'タイトルへ' : '新しい山へ';
+  gameScreen.inert = true;
+  restartDialog.hidden = false;
+  $('#restart-cancel').focus();
+}
+
+function cancelChange() {
+  gameScreen.inert = false;
+  restartDialog.hidden = true;
+  $(leaving ? '#to-title' : '#restart').focus();
+  resetIdle();
 }
 
 function makeConfetti() {
@@ -727,7 +786,7 @@ function makeConfetti() {
 }
 
 function complete() {
-  difficulty.disabled = true;
+
   const best = progress[level];
   const praise = [];
   if (!progress.count) praise.push('初めての山を制覇！');
@@ -753,16 +812,20 @@ function complete() {
   document.querySelector('#result').textContent = `${Math.floor(seconds / 60)}分${seconds % 60}秒・${score.toLocaleString('ja-JP')}点`;
   setMessage('すべての牌を取り除きました！', 'success');
   setTimeout(() => {
+    gameScreen.inert = true;
     clearDialog.hidden = false;
     document.querySelector('#again').focus();
   }, reduceMotion.matches ? 40 : 620);
 }
 
-difficulty.onchange = () => {
-  level = difficulty.value;
-  writeSetting('mahjong-level', level);
-  newGame();
-};
+$('#title-tiles').innerHTML = [7,16,14].map(i => '<span>' + picture(F[i]) + '</span>').join('');
+for (const button of levelButtons) {
+  button.onclick = () => {
+    level = lastLevel = button.dataset.level;
+    writeSetting('mahjong-level', level);
+    newGame();
+  };
+}
 
 soundButton.onclick = () => {
   feedbackOn = !feedbackOn;
@@ -786,16 +849,15 @@ $('#type-size').onclick = () => {
 document.querySelector('#hint').onclick = () => hint();
 document.querySelector('#undo').onclick = undo;
 document.querySelector('#shuffle').onclick = reshuffle;
-document.querySelector('#restart').onclick = requestRestart;
-document.querySelector('#restart-cancel').onclick = () => { restartDialog.hidden = true; document.querySelector('#restart').focus(); };
-document.querySelector('#restart-confirm').onclick = newGame;
-document.querySelector('#again').onclick = newGame;
+$('#restart').onclick = () => requestChange(false);
+$('#to-title').onclick = () => requestChange(true);
+$('#restart-cancel').onclick = cancelChange;
+$('#restart-confirm').onclick = () => leaving ? showTitle() : newGame();
+$('#again').onclick = newGame;
+$('#clear-title-button').onclick = () => showTitle();
 window.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && !restartDialog.hidden) {
-    restartDialog.hidden = true;
-    document.querySelector('#restart').focus();
-  }
+  if (event.key === 'Escape' && !restartDialog.hidden) cancelChange();
 });
 
 updateSoundButton();
-newGame();
+showTitle(false);

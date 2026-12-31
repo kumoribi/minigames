@@ -5,12 +5,29 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#0b1c35">
   <meta name="description" content="積み上がった麻雀牌から同じ図柄のペアを取り除く麻雀ソリティア">
-  <link rel="stylesheet" href="style.css?v=17">
+  <link rel="stylesheet" href="style.css?v=18">
   <link rel="stylesheet" href="effects.css?v=2">
   <title>麻雀ソリティア | ミニゲーム集</title>
 </head>
 <body>
-  <main class="game-shell">
+  <main id="title-screen">
+    <div class="title-art">
+      <div id="title-tiles" aria-hidden="true"></div>
+      <h1>麻雀ソリティア</h1>
+      <p>同じ絵の牌を2枚ずつ消そう</p>
+    </div>
+    <div class="title-menu">
+      <h2 id="level-heading" tabindex="-1">難易度を選んでスタート</h2>
+      <div id="levels" role="group" aria-labelledby="level-heading">
+        <button data-level="easy"><strong>かんたん</strong><span>36枚</span></button>
+        <button data-level="normal"><strong>ふつう</strong><span>72枚</span></button>
+        <button data-level="hard"><strong>むずかしい</strong><span>108枚</span></button>
+      </div>
+      <div id="title-tools"></div>
+      <a class="back-link" href="../">‹ ミニゲーム集</a>
+    </div>
+  </main>
+  <main class="game-shell" hidden>
     <header class="hero">
       <div>
         <h1>麻雀ソリティア</h1>
@@ -22,14 +39,8 @@
     </header>
 
     <section class="setup-card" aria-label="ゲーム設定">
-      <label class="difficulty-label" for="difficulty">
-        <span>難易度</span>
-        <select id="difficulty" aria-label="難易度">
-          <option value="easy">かんたん・36枚</option>
-          <option value="normal">ふつう・72枚</option>
-          <option value="hard">むずかしい・108枚</option>
-        </select>
-      </label>
+      <button id="to-title">‹ タイトルへ</button>
+      <strong id="level-name"></strong>
       <button id="album">風景帳 0 / 6</button>
     </section>
 
@@ -71,9 +82,8 @@
       <p>時間制限はありません。星のついた金色の牌は得点が3倍。コンボの目安は、かんたん6秒・ふつう5秒・むずかしい4秒です。</p>
       <p>迷ったら「ヒント」、ペアがなければ「シャッフル」。どちらも何度でも使え、減点はありません。「戻す」で前のペアを消す直前に戻れます。</p>
       <p>自動ヒントは10秒でボタン、20秒でペアが黄色になり、30秒で少し浮きます。全て消すと風景帳に絵が加わります。</p>
-      <p>右上の「文字 大」で案内やボタンの文字を大きくできます。設定・風景・難易度別の最高記録をこのブラウザに保存します。別タブでは計時を休み、再読み込みや難易度変更で新しい山になります。</p>
+      <p>右上の「文字 大」で案内やボタンの文字を大きくできます。設定・風景・難易度別の最高記録をこのブラウザに保存します。別タブでは計時を休みます。タイトルへ戻ると現在の山は終了します。再読み込み時もタイトルから始まります。難易度はタイトルで選べます。</p>
     </details>
-    <a class="back-link" href="../">‹ ミニゲーム集</a>
   </main>
 
   <dialog id="gallery" aria-label="風景帳">
@@ -100,9 +110,10 @@
       <h2 id="clear-title">山を制覇！</h2>
       <p id="result"></p><p id="praise"></p>
       <button id="again" class="primary-action" type="button">次の山へ</button>
+      <button id="clear-title-button" type="button">タイトルへ</button>
     </section>
   </div>
 
-  <script src="game.js?v=16"></script>
+  <script src="game.js?v=17"></script>
 </body>
 </html>
