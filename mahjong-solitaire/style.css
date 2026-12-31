@@ -17,11 +17,8 @@ button,select { background:#19395f; color:white; border:1px solid var(--line); b
 button:disabled { cursor:default; background:#1b304a; color:#b0bfd2; border-color:#536982 }
 button:not(:disabled):active { filter:brightness(.9) }
 :focus-visible { outline:3px solid #79edff; outline-offset:2px }
-.game-shell { width:min(100%,680px); margin:auto; padding:max(10px,env(safe-area-inset-top)) 10px max(20px,env(safe-area-inset-bottom)); display:grid; grid-template-columns:minmax(0,1fr); gap:10px }
 .hero,.setup-card,.extras,#gallery form{ display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap }
-.hero div { margin-right:auto }
 h1 { font-size:clamp(21px,6vw,32px); margin:0; letter-spacing:.02em }
-.hero h1::before { content:""; display:inline-block; width:.57em; height:.8em; margin:0 .45em 0 .14em; border-radius:.13em; background:linear-gradient(white 72%,#ffce54 72%); box-shadow:-.14em .1em 0 #79d8e3; transform:rotate(10deg) }
 #sound { width:46px; padding:0; font-size:22px }
 #type-size { font-size:17px; padding:4px 9px }
 #type-size[aria-pressed=true] { color:#092543; background:white }
@@ -52,7 +49,7 @@ h1 { font-size:clamp(21px,6vw,32px); margin:0; letter-spacing:.02em }
 .selection-mark { right:0; color:white; background:#004b96; border-bottom-left-radius:35% }
 .tile.free:focus-visible { z-index:168; outline-offset:-1px }
 .tile.matched { z-index:174 }
-.prompt { min-height:84px; display:flex; align-items:center; justify-content:center; gap:12px; background:#15385d; border-radius:14px; padding:4px 10px }
+.prompt { min-height:0; display:flex; align-items:center; justify-content:center; gap:12px; background:#15385d; border-radius:14px; padding:4px 10px }
 #sample { position:relative; flex:0 0 66px; height:76px; border-radius:9px; background:white }
 .message { margin:0; font-size:1.18rem; font-weight:750; text-align:center }
 .message[data-tone=notice],.message[data-tone=success] { color:var(--gold) }
@@ -82,47 +79,64 @@ h1 { font-size:clamp(21px,6vw,32px); margin:0; letter-spacing:.02em }
 #preview,#reward { width:min(100%,39dvh); aspect-ratio:1; margin:auto; border-radius:14px }
 .painting { background:#163e34 url("views.webp") no-repeat; background-size:300% 200% }
 #view { position:absolute; inset:0; transition:opacity .45s; pointer-events:none }
-@media(max-width:520px) {
-  .hero { gap:4px }
+/* The board uses the space left by the controls. Keep its footprint stable on selection. */
+.game-shell {
+  width:100%; height:100vh; height:100dvh;
+  padding:max(4px,env(safe-area-inset-top)) max(3px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(3px,env(safe-area-inset-left));
+  display:grid; grid-template: minmax(0,1fr) 80px auto / minmax(0,1fr); gap:5px;
 }
-@media(max-width:370px) {
-  .game-shell { padding-inline:6px; gap:8px }
-  h1 { font-size:20px }
-  .hero h1::before { display:none }
-  .setup-card { gap:4px; font-size:1rem }
-  #album { padding-inline:6px }
-  .actions button { gap:4px }
+#board { height:100%; border-radius:12px; outline:none }
+.tile {
+  width:var(--w); height:var(--h);
+  left:var(--x); top:var(--y);
 }
-.large .status-grid { grid-template-columns:1fr 1fr; row-gap:6px }
-.large .status-grid>div { display:flex; justify-content:center; align-items:center; gap:5px; flex-wrap:wrap }
-.large .status-grid strong { font-size:1.15rem }
-.large .status-grid small { font-size:.95rem }
-@media(max-width:410px) {
-  .large .actions svg { display:none }
-  .large .actions button { font-size:1.07rem }
-  .large .setup-card { font-size:1rem }
-  .large .setup-card #album { margin-left:auto }
+@media(orientation:portrait) {
+  .tile { width:var(--h); height:var(--w); left:calc(100% - var(--y) - var(--h)); top:var(--x) }
 }
-@media(min-width:900px), (orientation:landscape) and (min-width:700px) and (max-height:520px) {
-  .game-shell { max-width:1200px; width:98%; grid-template-columns:minmax(0,1.85fr) minmax(310px,1fr); align-items:center; gap:12px 24px }
-  .hero { grid-column:1/-1 }
-  #board { grid-area:2/1/9/2; align-self:start; position:sticky; top:8px }
-  .game-shell>:not(.hero):not(#board) { grid-column:2 }
-  .setup-card { grid-row:2 }
-  .status-grid { grid-row:3 }
-  .progress-track { grid-row:4 }
-  .prompt { grid-row:5; min-height:112px }
-  #sample { flex-basis:88px; height:105px }
-  .actions { grid-row:6 }
-  .extras { grid-row:7 }
-  .rules { grid-row:8 }
-  .back-link { grid-row:9 }
+.prompt { min-height:0; padding:0 6px; background:none; gap:8px }
+.message { font-size:clamp(17px,1.14rem,23px); line-height:1.25 }
+.actions { grid-template-columns:1fr .85fr 1.1fr; gap:6px; padding-inline:3px }
+.actions button { min-width:0; padding:3px; font-size:1.1rem; min-height:56px }
+.actions svg { display:none }
+.actions:has(#rescue:not([hidden])) { grid-template-columns:.73fr 1.27fr 1fr }
+#rescue { background:var(--gold); color:#11243d }
+#options {
+  width:min(96vw,480px); max-height:96dvh; padding:14px; background:#0d2848; border:1px solid #84acd2;
+  color:white; border-radius:18px; overflow:auto;
 }
-@media (orientation:landscape) and (max-height:520px) and (min-width:700px) {
-  .game-shell { grid-template-columns:minmax(0,1fr) minmax(320px,1fr); gap:8px 14px }
-  #board { max-width:96dvh; justify-self:center }
-  .prompt { min-height:78px }
-  #sample { flex-basis:64px; height:74px }
+#options::backdrop { background:#000b }
+#menu-title { font-size:1.35rem; margin:0 }
+#game-tools,.menu-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px }
+.menu-actions button { flex:1 0 auto }
+#options .setup-card { margin:12px 0 }
+#options .setup-card #level-name { text-align:left; flex:auto; order:0 }
+#options .setup-card #level-name::before { content:none }
+#options .status-grid { grid-template-columns:1fr 1fr; gap:6px }
+#options .status-grid>div { display:flex; align-items:center; justify-content:center; gap:6px; flex-wrap:wrap; border:0 }
+#options .progress-track { margin:6px 0 }
+#options .extras { margin:8px 0 }
+#options .rules { margin-bottom:12px }
+#options .menu-actions button { min-height:48px }
+@media(orientation:landscape) {
+  .game-shell { grid-template: minmax(0,1fr) auto / minmax(0,1fr) clamp(138px,15vw,210px); gap:8px }
+  #board { grid-area:1/1/3/2 }
+  .prompt { flex-direction:column; padding:0; align-self:center }
+  #sample { width:min(100px,26dvh); height:min(116px,30dvh); flex:none }
+  .actions,.actions:has(#rescue:not([hidden])) { grid-template-columns:1fr; gap:8px }
+  .actions button { min-height:clamp(46px,9dvh,84px); font-size:1.2rem }
+}
+@media(max-height:440px) and (orientation:landscape) {
+  .actions button { min-height:46px; font-size:1rem }
+  #sample { width:58px; height:68px }
+  .message { font-size:17px }
+}
+@media(max-height:340px) and (orientation:landscape) {
+  #sample { width:42px; height:50px }
+  .message { font-size:16px }
+}
+@media(max-width:360px) {
+  .actions button { font-size:1rem }
+  .message { font-size:17px }
 }
 @media(prefers-reduced-motion:no-preference) {
   .tile.reveal .face { animation:reveal .35s ease both; animation-delay:var(--reveal-delay,0ms) }
@@ -207,12 +221,7 @@ h1 { font-size:clamp(21px,6vw,32px); margin:0; letter-spacing:.02em }
 #title-tools { margin:22px 0 4px; display:flex; align-items:center; justify-content:center; gap:8px; flex-wrap:wrap }
 #title-tools #album { font-size:1.05rem; margin-left:auto }
 .title-menu .back-link { justify-content:center }
-.setup-card #level-name { flex:1; text-align:center; font-size:1rem; outline:none }
 .setup-card button { padding-inline:8px; font-size:1rem }
-@media(max-width:480px) {
-  .setup-card #level-name { order:3; flex-basis:100%; text-align:left; font-size:.95rem }
-  .setup-card #level-name::before { content:"難易度　"; color:var(--muted) }
-}
 @media(max-width:400px) {
   #levels button { gap:4px; padding-inline:10px }
   #levels small { font-size:.8rem; padding-inline:4px }

@@ -22,6 +22,7 @@ const confetti = document.querySelector('#confetti');
 const msg = document.querySelector('#message');
 const titleScreen = document.querySelector('#title-screen');
 const gameScreen = document.querySelector('.game-shell');
+const options = document.querySelector('#options');
 const levelButtons = document.querySelectorAll('#levels button');
 const soundButton = document.querySelector('#sound');
 const restartDialog = document.querySelector('#restart-dialog');
@@ -95,7 +96,7 @@ function resetIdle() {
   $('#hint').classList.remove('guide');
   board.querySelectorAll('.hint,.lift').forEach(b => b.classList.remove('hint','lift'));
 }
-function paused() { return !titleScreen.hidden || document.hidden || $('#gallery').open || !restartDialog.hidden; }
+function paused() { return options.open || !titleScreen.hidden || document.hidden || $('#gallery').open || !restartDialog.hidden; }
 function idle() {
   if (!$('#auto').checked || locked || paused() || board.classList.contains('stuck')) return;
   const stage = Math.min(3, Math.floor((Date.now() - idleSince) / 10000));
@@ -285,7 +286,12 @@ function availablePairs() {
   return [...groups.values()].reduce((sum, count) => sum + Math.floor(count / 2), 0);
 }
 
+let messageTimer;
 function setMessage(text, tone = '') {
+  clearTimeout(messageTimer);
+  messageTimer = setTimeout(() => {
+    if (selected === null && !board.classList.contains('stuck')) msg.textContent = '';
+  }, 2600);
   msg.textContent = text;
   if (tone) msg.dataset.tone = tone;
   else delete msg.dataset.tone;
@@ -382,7 +388,7 @@ function newGame() {
   titleScreen.hidden = true;
   gameScreen.hidden = false;
   gameScreen.inert = false;
-  $('.hero').append($('#type-size'), soundButton);
+  $('#game-tools').append($('#type-size'), soundButton);
   $('.setup-card').append($('#album'));
   $('#level-name').textContent = levelName();
   $('.rules').open = false;
@@ -396,7 +402,6 @@ function newGame() {
   peak = 0;
   usedHint = usedShuffle = false;
 
-  $('#combo').classList.remove('show');
   clearInterval(timer);
 
   do {
@@ -422,8 +427,7 @@ function newGame() {
   board.classList.remove('endgame', 'shuffling');
   setMessage('同じ絵を2枚選ぼう');
   render();
-  $('#level-name').tabIndex = -1;
-  $('#level-name').focus({preventScroll:true});
+  board.focus({preventScroll:true});
 }
 
 function render() {
@@ -431,10 +435,11 @@ function render() {
   board.querySelectorAll('.tile').forEach(element => element.remove());
   const cols = Number(board.dataset.cols);
   const rows = Number(board.dataset.rows);
-  const tileWidth = 96 / cols;
-  const tileHeight = 90 / rows;
-  const aspect = Math.max(1.02, Math.min(1.26, cols / rows * .78));
-  board.style.aspectRatio = aspect;
+  // Rotate the positions in CSS only. Game coordinates and legal moves stay unchanged.
+  const tileWidth = 98 / cols;
+  const tileHeight = 98 / rows;
+  board.style.setProperty('--w', tileWidth + '%');
+  board.style.setProperty('--h', tileHeight + '%');
   const revealedElements = [];
   let revealIndex = 0;
 
@@ -448,10 +453,8 @@ function render() {
     button.dataset.layer = tile.z;
     button.className = `tile ${available ? 'free' : 'blocked'}${selected === tile.id ? ' selected' : ''}${reveal ? ' reveal' : ''}`;
     if (available && tile.face === treasure) button.classList.add('gold');
-    button.style.width = `${tileWidth}%`;
-    button.style.height = `${tileHeight}%`;
-    button.style.left = `${2 + tile.x2 * tileWidth / 2}%`;
-    button.style.top = `${5 + tile.y2 * tileHeight / 2}%`;
+    button.style.setProperty('--x', (1 + tile.x2 * tileWidth / 2) + '%');
+    button.style.setProperty('--y', (1 + tile.y2 * tileHeight / 2) + '%');
     button.style.setProperty('--z', 10 + tile.z * 20 + tile.y2);
     button.style.setProperty('--side-depth', `${4 + tile.z * .8}px`);
     button.style.setProperty('--shadow-y', `${8 + tile.z * 1.5}px`);
@@ -492,9 +495,10 @@ function updateHUD() {
   $('#pairs').textContent = pairs;
   const stuck = remaining > 0 && pairs === 0;
   board.classList.toggle('stuck', stuck);
-  $('#shuffle').classList.toggle('guide', stuck);
-  if (stuck) setMessage('取れるペアがありません。「シャッフル」で続けよう', 'notice');
-  $('#view').style.opacity = remaining ? .05 + .13 * (1 - remaining / totalTiles) : 1;
+  $('#hint').hidden = stuck;
+  $('#rescue').hidden = !stuck;
+  if (stuck) setMessage('手詰まりです。シャッフルで続けよう', 'notice');
+  $('#view').style.opacity = remaining ? 0 : 1;
   document.querySelector('#score').textContent = score.toLocaleString('ja-JP');
   document.querySelector('#progress-bar').style.width = `${totalTiles ? (totalTiles - remaining) / totalTiles * 100 : 0}%`;
   document.querySelector('#undo').disabled = !history.length || locked;
@@ -518,9 +522,10 @@ function start() {
 
 function choose(tile, element) {
   if (locked) return;
+  if (board.classList.contains("stuck")) return updateHUD();
   if (!free(tile)) {
     element.classList.add('invalid');
-    setMessage('上か左右に牌があり、まだ取れません', 'notice');
+    setMessage('ほかの牌にふさがれています', 'notice');
     playSound('invalid');
     setTimeout(() => element.classList.remove('invalid'), 340);
     return;
@@ -574,13 +579,12 @@ function choose(tile, element) {
     node.classList.add('matched');
     node.style.setProperty('--vanish-rotate', `${index ? 7 : -7}deg`);
   });
-  showMatchEffects(pair, gain, final ? 6 : gold ? 5 : combo, gold);
+  showMatchEffects(pair, final ? 6 : gold ? 5 : combo, gold);
   if (gold && feedbackOn) tone(1250,.24,'sine',.022,.14);
-  showCombo(combo);
   playSound('match', combo);
   vibrate(combo >= 3 ? [18, 32, 22] : 18);
-  const reward = (gold ? '宝牌 3倍！ ' : '') + '+' + gain + '点';
-  setMessage(final ? '最後のペア！ ' + reward : reward, 'success');
+  const reward = gold ? '宝牌 3倍！' : combo > 1 ? combo + 'コンボ！' : '';
+  setMessage(final ? '最後のペア！' : reward || 'ペア成立！', 'success');
   setTimeout(() => {
     if (round !== currentRound) return;
     first.active = tile.active = false;
@@ -591,7 +595,7 @@ function choose(tile, element) {
     if (final) return complete();
     if (!availablePairs()) return;
     const praise = opened >= 4 ? 'おみごと！' : opened === 3 ? 'すごい！' : opened === 2 ? 'いいね！' : 'ペア成立！';
-    setMessage(praise + (opened >= 2 ? opened + '枚開いた！ ' : ' ') + reward, 'success');
+    setMessage(opened >= 2 ? praise + ' ' + opened + '枚開いた！' : reward || praise, 'success');
   }, reduceMotion.matches ? 40 : 500);
 }
 
@@ -617,7 +621,7 @@ function relativeCenter(element) {
   return { x: (rect.left + rect.right) / 2 - boardRect.left, y: (rect.top + rect.bottom) / 2 - boardRect.top };
 }
 
-function showMatchEffects(pair, gain, value, gold) {
+function showMatchEffects(pair, value, gold) {
   const tier = effectTier(value);
   const hue = gold ? 46 : tier === 3 ? 155 : tier === 4 ? 48 : 43;
   const [a, b] = pair.map(relativeCenter);
@@ -639,12 +643,6 @@ function showMatchEffects(pair, gain, value, gold) {
   ring.style.setProperty('--ring-width', `${3 + tier}px`);
   ring.style.setProperty('--ring-scale', 1.75 + tier * .18);
 
-  const points = addEffect('match-points');
-  points.textContent = `+${gain}`;
-  points.style.left = `${center.x}px`;
-  points.style.top = `${center.y}px`;
-  points.style.setProperty('--points-size', `${1.02 + tier * .13}rem`);
-
   const sparkCount = reduceMotion.matches ? 0 : 8 + tier * 3;
   for (let index = 0; index < sparkCount; index++) {
     const spark = addEffect('match-spark');
@@ -663,16 +661,6 @@ function revealWave(element) {
   const wave = addEffect('reveal-wave', 600);
   wave.style.left = `${center.x}px`;
   wave.style.top = `${center.y}px`;
-}
-
-function showCombo(value) {
-  if (value < 2) return;
-  const comboLabel = document.querySelector('#combo');
-  comboLabel.classList.remove('show');
-  void comboLabel.offsetWidth;
-  comboLabel.dataset.tier = effectTier(value);
-  comboLabel.innerHTML = `<strong>${value} COMBO</strong><small>連続ペア</small>`;
-  comboLabel.classList.add('show');
 }
 
 function hint(automatic = false) {
@@ -747,6 +735,7 @@ function reshuffle() {
 let leaving = false;
 function requestChange(toTitle) {
   if (locked) return;
+  options.close();
   if (!started && activeTiles().length === totalTiles) {
     if (toTitle) showTitle();
     else newGame();
@@ -763,7 +752,7 @@ function requestChange(toTitle) {
 function cancelChange() {
   gameScreen.inert = false;
   restartDialog.hidden = true;
-  $(leaving ? '#to-title' : '#restart').focus();
+  $('#menu-open').focus();
   resetIdle();
 }
 
@@ -848,7 +837,16 @@ $('#type-size').onclick = () => {
 
 document.querySelector('#hint').onclick = () => hint();
 document.querySelector('#undo').onclick = undo;
-document.querySelector('#shuffle').onclick = reshuffle;
+$('#menu-open').onclick = () => {
+  if (locked) return;
+  options.showModal();
+  options.scrollTop = 0;
+  $('#menu-close').focus();
+};
+$('#menu-close').onclick = () => options.close();
+options.onclose = resetIdle;
+$('#rescue').onclick = reshuffle;
+$('#shuffle').onclick = () => { options.close(); reshuffle(); };
 $('#restart').onclick = () => requestChange(false);
 $('#to-title').onclick = () => requestChange(true);
 $('#restart-cancel').onclick = cancelChange;
