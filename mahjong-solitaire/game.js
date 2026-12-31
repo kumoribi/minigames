@@ -36,13 +36,92 @@ let started = false;
 let locked = false;
 let lastMatch = 0;
 let combo = 0;
-let comboResetTimer = 0;
+
 let totalTiles = 0;
 let audioContext = null;
-let level = localStorage.getItem('mahjong-level') || 'easy';
-let feedbackOn = localStorage.getItem('mahjong-feedback') !== 'off';
+let level = readSetting('mahjong-level') || 'easy';
+let feedbackOn = readSetting('mahjong-feedback') === 'on';
 
+if (!Object.hasOwn(CFG, level)) level = 'easy';
 difficulty.value = level;
+
+const $ = selector => document.querySelector(selector);
+const scenes = ['桜の庭園', '紅葉の五重塔', '雪の温泉街', '夏の海', '月夜の竹林', '錦鯉の池'];
+const windows = { easy: 6000, normal: 5000, hard: 4000 };
+let scene, treasure, peak, usedHint, usedShuffle, idleSince, idleStage, round = 0;
+let progress = {};
+function readSetting(key) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+function writeSetting(key, value) {
+  try { localStorage.setItem(key, value); return true; } catch { return false; }
+}
+try { progress = JSON.parse(readSetting('mahjong-album')) || {}; } catch {}
+if (typeof progress !== 'object' || Array.isArray(progress)) progress = {};
+progress.count = Number.isInteger(progress.count) && progress.count >= 0 ? progress.count : 0;
+function paint(node, i) {
+  node.style.backgroundPosition = (i % 3 * 50) + '% ' + Math.floor(i / 3) * 100 + '%';
+}
+function albumCount() {
+  $('#album').textContent = '風景帳 ' + Math.min(6, progress.count) + ' / 6';
+}
+function preview(i) {
+  paint($('#preview'), i);
+  $('#caption').textContent = scenes[i];
+}
+$('#album').onclick = () => {
+  if (locked) return;
+  $('#pictures').replaceChildren();
+  $('#preview').hidden = !progress.count;
+  if (progress.count) preview((progress.count - 1) % 6);
+  else $('#caption').textContent = '全部消すと、ここに絵が残ります。';
+  scenes.forEach((name, i) => {
+    const b = document.createElement('button');
+    b.disabled = i >= progress.count;
+    if (b.disabled) b.textContent = '？';
+    else { b.className = 'painting'; paint(b, i); b.setAttribute('aria-label', name); b.onclick = () => preview(i); }
+    $('#pictures').append(b);
+  });
+  const r = progress[level];
+  $('#best').textContent = r ? difficulty.selectedOptions[0].text + ' の記録　' + r.score.toLocaleString() + '点・' + r.time + '秒・' + r.peak + 'コンボ' : '';
+  $('#gallery').showModal();
+};
+function resetIdle() {
+  idleSince = Date.now();
+  idleStage = 0;
+  $('#hint').classList.remove('guide');
+  board.querySelectorAll('.hint,.lift').forEach(b => b.classList.remove('hint','lift'));
+}
+function paused() { return document.hidden || $('#gallery').open || !restartDialog.hidden; }
+function idle() {
+  if (!$('#auto').checked || locked || paused() || board.classList.contains('stuck')) return;
+  const stage = Math.min(3, Math.floor((Date.now() - idleSince) / 10000));
+  if (stage <= idleStage) return;
+  idleStage = stage;
+  $('#hint').classList.toggle('guide', stage === 1);
+  if (stage >= 2) hint(true);
+  if (stage === 3) board.querySelectorAll('.hint').forEach(b => b.classList.add('lift'));
+}
+function loadAuto() {
+  const pref = readSetting('mahjong-auto-' + level);
+  $('#auto').checked = pref ? pref === 'on' : level !== 'hard';
+}
+$('#auto').onchange = () => writeSetting('mahjong-auto-' + level, $('#auto').checked ? 'on' : 'off');
+document.addEventListener('click', event => {
+  const tapped = event.target.closest('.tile.hint');
+  const partner = tapped && [...board.querySelectorAll('.hint')].find(t => t !== tapped);
+  resetIdle();
+  // Keep the second tile easy to find after the first tap rerenders the board.
+  if (partner) setTimeout(() => {
+    if (!locked && selected === Number(tapped.dataset.id)) {
+      board.querySelector('[data-id="' + partner.dataset.id + '"]')?.classList.add('hint');
+    }
+  });
+}, true);
+document.addEventListener('visibilitychange', resetIdle);
+$('#gallery').onclose = resetIdle;
+setInterval(idle, 500);
+
 
 function shuffle(values) {
   const result = [...values];
@@ -145,7 +224,7 @@ function free(tile, list = tiles) {
   return !above && (!left || !right);
 }
 
-function assign(list) {
+function assign(list, faces = F) {
   const simulation = list.map(tile => ({ ...tile, active: true }));
   const pairs = [];
   while (simulation.some(tile => tile.active)) {
@@ -156,7 +235,7 @@ function assign(list) {
     pairs.push([candidates[0].id, candidates[1].id]);
   }
   shuffle(pairs).forEach((pair, index) => pair.forEach(id => {
-    list.find(tile => tile.id === id).face = F[index % F.length];
+    list.find(tile => tile.id === id).face = faces[index % faces.length];
   }));
   return true;
 }
@@ -241,11 +320,22 @@ function vibrate(pattern) {
 }
 
 function newGame() {
+  round++;
+  resetIdle();
+  loadAuto();
+  albumCount();
+  scene = progress.count % scenes.length;
+  paint($('#view'), scene);
+  peak = 0;
+  usedHint = usedShuffle = false;
+  difficulty.disabled = false;
+  $('#combo').classList.remove('show');
   clearInterval(timer);
-  clearTimeout(comboResetTimer);
+
   do {
     tiles = positions().map((position, id) => ({ ...position, id, active: true, face: '', revealed: false }));
   } while (!assign(tiles));
+  treasure = shuffle(F)[0];
   selected = null;
   history = [];
   score = 0;
@@ -287,18 +377,19 @@ function render() {
     button.dataset.id = tile.id;
     button.dataset.layer = tile.z;
     button.className = `tile ${available ? 'free' : 'blocked'}${selected === tile.id ? ' selected' : ''}${reveal ? ' reveal' : ''}`;
+    if (available && tile.face === treasure) button.classList.add('gold');
     button.style.width = `${tileWidth}%`;
     button.style.height = `${tileHeight}%`;
     button.style.left = `${2 + tile.x2 * tileWidth / 2}%`;
     button.style.top = `${5 + tile.y2 * tileHeight / 2}%`;
-    button.style.setProperty('--z', 10 + tile.z * 20 + tile.y2 / 2);
+    button.style.setProperty('--z', 10 + tile.z * 20 + tile.y2);
     button.style.setProperty('--side-depth', `${4 + tile.z * .8}px`);
     button.style.setProperty('--shadow-y', `${8 + tile.z * 1.5}px`);
     button.style.setProperty('--shadow-blur', `${7 + tile.z}px`);
     button.style.setProperty('--shuffle-order', Math.floor(Math.random() * 8));
     if (reveal) button.style.setProperty('--reveal-delay', `${Math.min(revealIndex++, 8) * 38}ms`);
     button.setAttribute('aria-pressed', String(selected === tile.id));
-    button.setAttribute('aria-label', available ? `取得可能な${tile.face}` : `取得不可の裏向き牌、${tile.z + 1}層目`);
+    button.setAttribute('aria-label', available ? `取得可能な${tile.face}${tile.face === treasure ? '、宝牌で得点3倍' : ''}` : `取得不可の裏向き牌、${tile.z + 1}層目`);
     button.innerHTML = available
       ? `<span class="face ${family(tile.face)}">${tile.face}${selected === tile.id ? '<i class="selection-mark" aria-hidden="true">1</i>' : ''}</span>`
       : '<span class="face back" aria-hidden="true">◆</span>';
@@ -320,7 +411,13 @@ function render() {
 function updateHUD() {
   const remaining = activeTiles().length;
   document.querySelector('#remaining').textContent = remaining;
-  document.querySelector('#pairs').textContent = availablePairs();
+  const pairs = availablePairs();
+  $('#pairs').textContent = pairs;
+  const stuck = remaining > 0 && pairs === 0;
+  board.classList.toggle('stuck', stuck);
+  $('#shuffle').classList.toggle('guide', stuck);
+  if (stuck) setMessage('取れるペアがありません。「シャッフル」で続けよう', 'notice');
+  $('#view').style.opacity = remaining ? .22 + .59 * (1 - remaining / totalTiles) : 1;
   document.querySelector('#score').textContent = score.toLocaleString('ja-JP');
   document.querySelector('#progress-bar').style.width = `${totalTiles ? (totalTiles - remaining) / totalTiles * 100 : 0}%`;
   document.querySelector('#undo').disabled = !history.length || locked;
@@ -336,6 +433,7 @@ function start() {
   if (started) return;
   started = true;
   timer = setInterval(() => {
+    if (paused()) return;
     seconds++;
     showTime();
   }, 1000);
@@ -380,31 +478,43 @@ function choose(tile, element) {
   }
 
   locked = true;
-  history.push({ ids: [first.id, tile.id], score, combo, lastMatch });
-  combo = Date.now() - lastMatch < 2500 ? combo + 1 : 1;
+  history.push({ tiles: tiles.map(t => ({ ...t })), score, combo, lastMatch, peak });
+  const gold = tile.face === treasure;
+  const final = activeTiles().length === 2;
+  const currentRound = round;
+  difficulty.disabled = true;
+  combo = lastMatch && Date.now() - lastMatch <= windows[level] ? combo + 1 : 1;
   lastMatch = Date.now();
-  const gain = Math.round(100 * combo * CFG[level].mult);
+  peak = Math.max(combo, peak);
+  const gain = Math.round(100 * combo * CFG[level].mult * (gold ? 3 : 1));
   score += gain;
   selected = null;
   const pair = [first, tile].map(item => board.querySelector(`[data-id="${item.id}"]`));
   pair.forEach((node, index) => {
+    const a = relativeCenter(node), b = relativeCenter(pair[1-index]);
+    node.style.setProperty('--dx', (b.x-a.x)/2+'px');
+    node.style.setProperty('--dy', (b.y-a.y)/2+'px');
     node.classList.add('matched');
     node.style.setProperty('--vanish-rotate', `${index ? 7 : -7}deg`);
   });
-  showMatchEffects(pair, gain, combo);
+  showMatchEffects(pair, gain, final ? 6 : gold ? 5 : combo, gold);
+  if (gold && feedbackOn) tone(1250,.24,'sine',.022,.14);
   showCombo(combo);
   playSound('match', combo);
   vibrate(combo >= 3 ? [18, 32, 22] : 18);
-  setMessage(combo >= 2 ? `${combo}コンボ！ +${gain}点` : `ペア成立！ +${gain}点`, 'success');
-
-  clearTimeout(comboResetTimer);
-  comboResetTimer = setTimeout(() => { combo = 0; }, 2500);
+  const reward = (gold ? '宝牌 3倍！ ' : '') + '+' + gain + '点';
+  setMessage(final ? '最後のペア！ ' + reward : reward, 'success');
   setTimeout(() => {
-    first.active = false;
-    tile.active = false;
+    if (round !== currentRound) return;
+    first.active = tile.active = false;
     locked = false;
-    render();
-    if (!tiles.some(item => item.active)) complete();
+    difficulty.disabled = false;
+    resetIdle();
+    const opened = render();
+    if (final) return complete();
+    if (!availablePairs()) return;
+    const praise = opened >= 4 ? 'おみごと！' : opened === 3 ? 'すごい！' : opened === 2 ? 'いいね！' : 'ペア成立！';
+    setMessage(praise + (opened >= 2 ? opened + '枚開いた！ ' : ' ') + reward, 'success');
   }, reduceMotion.matches ? 40 : 500);
 }
 
@@ -430,9 +540,9 @@ function relativeCenter(element) {
   return { x: (rect.left + rect.right) / 2 - boardRect.left, y: (rect.top + rect.bottom) / 2 - boardRect.top };
 }
 
-function showMatchEffects(pair, gain, value) {
+function showMatchEffects(pair, gain, value, gold) {
   const tier = effectTier(value);
-  const hue = tier === 3 ? 155 : tier === 4 ? 48 : 43;
+  const hue = gold ? 46 : tier === 3 ? 155 : tier === 4 ? 48 : 43;
   const [a, b] = pair.map(relativeCenter);
   const center = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
   const distance = Math.hypot(b.x - a.x, b.y - a.y);
@@ -488,27 +598,29 @@ function showCombo(value) {
   comboLabel.classList.add('show');
 }
 
-function hint() {
+function hint(automatic = false) {
   if (locked) return;
   const available = activeTiles().filter(tile => free(tile));
-  for (let i = 0; i < available.length; i++) {
-    const pair = available.slice(i + 1).find(tile => tile.face === available[i].face);
-    if (pair) {
-      [available[i], pair].forEach(tile => board.querySelector(`[data-id="${tile.id}"]`)?.classList.add('hint'));
-      setMessage(`${available[i].face}のペアを光らせました`, 'success');
-      playSound('reveal');
-      return;
-    }
+  const chosen = available.find(t => t.id === selected);
+  const first = [chosen, ...available].find(t => t && available.some(u => u !== t && u.face === t.face));
+  if (!first) return updateHUD();
+  const pair = available.find(t => t !== first && t.face === first.face);
+  board.querySelectorAll('.hint').forEach(b => b.classList.remove('hint','lift'));
+  for (const tile of [first, pair]) board.querySelector('[data-id="' + tile.id + '"]').classList.add('hint');
+  usedHint = true;
+  if (automatic && first !== chosen && chosen) setMessage('光っている2枚を順番に選べます');
+  if (!automatic) {
+    setMessage('光っている2枚を選んでください', 'success');
+    playSound('reveal');
   }
-  setMessage('取れるペアがありません。シャッフルしてください', 'notice');
-  playSound('invalid');
 }
 
 function undo() {
   if (locked) return;
   const previous = history.pop();
   if (!previous) return;
-  previous.ids.forEach(id => { tiles.find(tile => tile.id === id).active = true; });
+  tiles = previous.tiles;
+  peak = previous.peak;
   score = previous.score;
   combo = previous.combo;
   lastMatch = previous.lastMatch;
@@ -521,7 +633,28 @@ function undo() {
 function reshuffle() {
   if (locked) return;
   const remaining = activeTiles();
-  if (!assign(remaining)) return;
+  // Keep the remaining face counts, including the number of treasure pairs.
+  const faces = shuffle(F.flatMap(face => Array(remaining.filter(t => t.face === face).length / 2).fill(face)));
+  let placed = false;
+  for (let i = 0; i < 24 && !placed; i++) placed = assign(remaining, faces);
+  if (!placed) {
+    // Rebuild in even rows that can be removed from the outside in.
+    const cols = CFG[level].cols;
+    const rows = CFG[level].rows;
+    const size = cols * rows;
+    remaining.forEach((t, i) => Object.assign(t, {x2: 2*(i%cols), y2: 2*Math.floor(i%size/cols), z: Math.floor(i/size)}));
+    let k = 0;
+    for (let i = 0; i < remaining.length; i += cols) {
+      const row = remaining.slice(i,i+cols);
+      while (row.length) {
+        const face = faces[k++];
+        row.shift().face = face;
+        row.pop().face = face;
+      }
+    }
+  }
+  usedShuffle = true;
+  lastMatch = 0;
   selected = null;
   combo = 0;
   remaining.forEach(tile => { tile.revealed = free(tile); });
@@ -530,7 +663,7 @@ function reshuffle() {
   void board.offsetWidth;
   board.classList.add('shuffling');
   setTimeout(() => board.classList.remove('shuffling'), 650);
-  setMessage('図柄を並べ替えました');
+  setMessage(placed ? '図柄を並べ替えました' : '取りやすい形に積み直しました');
   playSound('shuffle');
 }
 
@@ -563,8 +696,25 @@ function makeConfetti() {
 }
 
 function complete() {
+  difficulty.disabled = true;
+  const best = progress[level];
+  const praise = [];
+  if (!progress.count) praise.push('初めての山を制覇！');
+  if (!usedHint) praise.push('ヒントなし！ すばらしい観察力');
+  if (!usedShuffle) praise.push('シャッフルなし！ おみごとな手順');
+  if (best && peak > best.peak) praise.push('最大コンボ更新！');
+  if (best && seconds < best.time) praise.push('最短時間を更新！');
+  if (best && score > best.score) praise.push('最高得点を更新！');
+  progress[level] = {score: Math.max(score, best?.score || 0), time: Math.min(seconds, best?.time ?? Infinity), peak: Math.max(peak, best?.peak || 0)};
+  paint($('#reward'), scene);
+  $('#scene').textContent = scenes[scene] + (progress.count < 6 ? ' を風景帳に追加' : '');
+  progress.count++;
+  albumCount();
+  if (!writeSetting('mahjong-album', JSON.stringify(progress))) praise.push('保存できないため、今回だけ表示します');
+  $('#praise').textContent = praise.join('　') || 'おみごと！ 全部そろいました';
+
   clearInterval(timer);
-  clearTimeout(comboResetTimer);
+
   locked = true;
   makeConfetti();
   playSound('clear');
@@ -579,18 +729,18 @@ function complete() {
 
 difficulty.onchange = () => {
   level = difficulty.value;
-  localStorage.setItem('mahjong-level', level);
+  writeSetting('mahjong-level', level);
   newGame();
 };
 
 soundButton.onclick = () => {
   feedbackOn = !feedbackOn;
-  localStorage.setItem('mahjong-feedback', feedbackOn ? 'on' : 'off');
+  writeSetting('mahjong-feedback', feedbackOn ? 'on' : 'off');
   updateSoundButton();
   if (feedbackOn) playSound('select');
 };
 
-document.querySelector('#hint').onclick = hint;
+document.querySelector('#hint').onclick = () => hint();
 document.querySelector('#undo').onclick = undo;
 document.querySelector('#shuffle').onclick = reshuffle;
 document.querySelector('#restart').onclick = requestRestart;

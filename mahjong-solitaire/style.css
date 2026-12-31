@@ -402,7 +402,8 @@ h1 {
 @keyframes vanish {
   0% { transform: translateY(-8px) scale(1.04); }
   35% { transform: translateY(-14px) scale(1.12); filter: brightness(1.45); }
-  100% { transform: translateY(-35px) scale(.74); rotate: var(--vanish-rotate, 6deg); opacity: 0; }
+  75% { transform: translate(var(--dx), var(--dy)) scale(.87); opacity: 1; }
+  100% { transform: translate(var(--dx), var(--dy)) scale(.52); rotate: var(--vanish-rotate, 6deg); opacity: 0; }
 }
 
 @media (hover:hover) {
@@ -433,4 +434,43 @@ h1 {
   *, *::before, *::after { scroll-behavior: auto!important; }
   .progress-track i, .face, .message { transition-duration: .01ms!important; }
   .tile.reveal .face, .tile.invalid .face, .tile.mismatch .face, .tile.hint .face, .tile.matched .face { animation-duration: .01ms!important; animation-iteration-count: 1!important; animation-delay: 0ms!important; }
+}
+
+.painting { background: #163e34 url("views.webp") no-repeat; background-size:300% 200%; }
+#view { position:absolute; inset:0; transition:opacity .5s; pointer-events:none }
+.tile.matched { z-index:174 }
+.tile.gold .face::after { border:3px solid #ecac15; inset:0; box-shadow:inset 0 0 7px #ffbf14; }
+.tile.gold .face::before { content:"★"; position:absolute; top:0; left:0; padding:2px; background:#88500b; color:#ffe398; font: bold 24cqw/1 sans-serif; border-radius:0 0 5px 0; text-shadow:none }
+.tile.hint .face, .actions .guide { outline:3px solid #8dffea; outline-offset:-4px; filter:drop-shadow(0 0 6px #40ffbc) }
+.tile.hint .face { animation:none; background:#c7ffdf }
+.tile.hint.lift .face { transform:translateY(-5px) }
+.extras, #gallery form { display:flex; align-items:center; justify-content:space-between; gap:6px }
+.extras { margin-top:10px; color:#d4e7db; font-size:.92rem }
+.extras label { display:flex; align-items:center; gap:5px; min-height:44px }
+.extras input { width:19px; height:19px; accent-color:#ecc563 }
+.extras button, #gallery button { border:1px solid #dfbc725e; color:#ffdfa2; padding:0 13px; min-height:44px; border-radius:12px; background-color:#143629 }
+#gallery { width:min(94vw,460px); max-height:94dvh; padding:16px; background:#0e3128; color:#ffedc9; border:1px solid #ba9654; border-radius:22px; text-align:center }
+#gallery::backdrop { background:#031009cb }
+#gallery form { margin-bottom:10px; font-size:1.2rem }
+#pictures { display:grid; grid-template-columns:repeat(3,1fr); gap:6px }
+#pictures button { aspect-ratio:1; width:100% }
+#preview,#reward { width:min(100%,39dvh); aspect-ratio:1; margin:auto; border-radius:14px }
+#reward { width:min(100%,32dvh) }
+#best,#praise { font-size:.88rem; line-height:1.5 }
+#scene { margin:6px 0; color:#ffdf99 }
+.modal section { max-height:92dvh; overflow:auto; padding:18px }
+@media (prefers-reduced-motion:no-preference) {
+  .actions .guide { animation:breathe 1.7s ease-in-out infinite alternate }
+  @keyframes breathe { to { box-shadow:0 0 14px #69ffcd9c; filter:brightness(1.25) } }
+}
+@media (prefers-reduced-motion:reduce) {
+  #view,.tile .face { transition:none }
+  .tile.hint.lift .face { transform:none }
+}
+@media(max-width:460px) {
+ .actions .quiet-action { grid-column:auto; min-height:46px }
+ .actions { grid-template-columns:1fr .78fr 1.4fr 1.15fr; gap:4px }
+ .actions button { padding:4px 0; font-size:clamp(12px,3.45vw,15px); min-height:46px }
+ .actions button span { display:none }
+ .message { font-size:.9rem }
 }

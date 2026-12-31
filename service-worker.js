@@ -1,5 +1,5 @@
-const CACHE = 'minigames-v116';
-const ASSETS = ['./', './index.html', './styles/common.css', './othello/', './othello/index.html', './othello/style.css', './othello/game.js', './potion-sort/', './potion-sort/index.html', './potion-sort/style.css', './potion-sort/game.js', './minesweeper/', './minesweeper/index.html', './minesweeper/style.css', './minesweeper/game.js', './2048/', './2048/index.html', './2048/style.css', './2048/game.js', './mahjong-solitaire/', './mahjong-solitaire/index.html', './mahjong-solitaire/style.css?v=15', './mahjong-solitaire/effects.css?v=2', './mahjong-solitaire/game.js?v=14', './sonar-hunt/', './sonar-hunt/index.html', './sonar-hunt/style.css?v=2', './sonar-hunt/game.js?v=2', './night-survivor/', './night-survivor/index.html', './night-survivor/style.css?v=9', './night-survivor/game.js?v=9'];
+const CACHE = 'minigames-v117';
+const ASSETS = ['./', './index.html', './styles/common.css', './othello/', './othello/index.html', './othello/style.css', './othello/game.js', './potion-sort/', './potion-sort/index.html', './potion-sort/style.css', './potion-sort/game.js', './minesweeper/', './minesweeper/index.html', './minesweeper/style.css', './minesweeper/game.js', './2048/', './2048/index.html', './2048/style.css', './2048/game.js', './mahjong-solitaire/', './mahjong-solitaire/index.html', './mahjong-solitaire/style.css?v=16', './mahjong-solitaire/effects.css?v=2', './mahjong-solitaire/game.js?v=15', './mahjong-solitaire/views.webp', './sonar-hunt/', './sonar-hunt/index.html', './sonar-hunt/style.css?v=2', './sonar-hunt/game.js?v=2', './night-survivor/', './night-survivor/index.html', './night-survivor/style.css?v=9', './night-survivor/game.js?v=9'];
 ASSETS.push('./kingdom-sweeper/', './kingdom-sweeper/index.html', './kingdom-sweeper/style.css?v=13', './kingdom-sweeper/progress.js?v=1', './kingdom-sweeper/engine.js?v=26', './kingdom-sweeper/renderer.js?v=11', './kingdom-sweeper/game.js?v=23', './kingdom-sweeper/vendor/phaser-3.90.0.min.js');
 for (const name of ['grass','forest','food','mine','camp','lair','chest','keep','farm','house','barracks','tower','windmill','blacksmith','worker','soldier','goblin','dragon']) ASSETS.push(`./kingdom-sweeper/assets/${name}.png`);
 ASSETS.push('./life-investment/', './life-investment/index.html', './life-investment/style.css?v=11', './life-investment/cards.js?v=11', './life-investment/engine.js?v=11', './life-investment/ai.js?v=11', './life-investment/storage.js?v=11', './life-investment/game.js?v=11');
@@ -15,7 +15,7 @@ ASSETS.push('./crystal-duel/', './crystal-duel/index.html', './crystal-duel/styl
 // Only take over after the complete offline set has been fetched.
 self.addEventListener('install', event => event.waitUntil((async () => {
   const cache = await caches.open(CACHE);
-  await cache.addAll(ASSETS.map(path => (path.startsWith('./crystal-battle/') || path.startsWith('./crystal-duel/')) && !path.endsWith('.webp')
+  await cache.addAll(ASSETS.map(path => (path.startsWith('./mahjong-solitaire/') || path.startsWith('./crystal-battle/') || path.startsWith('./crystal-duel/')) && !path.endsWith('.webp')
     ? new Request(path, {cache: 'reload'}) : path));
   await self.skipWaiting();
 })()));
