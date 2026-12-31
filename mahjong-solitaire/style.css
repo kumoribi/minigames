@@ -259,3 +259,32 @@ h1 { font-size:clamp(21px,6vw,32px); margin:0; letter-spacing:.02em }
   .title-art { padding-bottom:6% }
   #level-heading { margin-bottom:8px }
 }
+
+#ranking-open { color:var(--gold); border-color:#c8ac65; flex:1 0 100% }
+#ranking {
+  width:min(96vw,480px); max-height:94dvh; padding:12px;
+  border:1px solid #86bde0; border-radius:20px; background:#0e2846; color:white;
+}
+#ranking[open] { display:flex; flex-direction:column; gap:10px }
+#ranking::backdrop { background:#00122acc }
+#ranking-title { margin:0; font-size:1.25rem }
+#rank-levels { display:grid; grid-template-columns:1fr .86fr 1.24fr; gap:5px }
+#rank-levels button { padding:2px; font-size:clamp(16px,4.9vw,1rem) }
+#rank-levels [aria-pressed=true] { background:var(--gold); color:#0a2037; border-color:#fff4be }
+#rank-list { overflow:auto; min-height:96px }
+#ranking table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; text-align:center }
+#ranking th { position:sticky; top:0; padding:6px 0; background:#19395f }
+#ranking td { padding:10px 2px; border-bottom:1px solid #45617c; white-space:nowrap }
+#ranking td:first-child { font-weight:800 }
+#ranking td:nth-child(2) { font-size:clamp(19px,6vw,1.4rem); font-weight:800; text-align:right }
+#ranking td:last-child { color:#e1eeff; font-size:clamp(16px,4.8vw,1rem) }
+#ranking [data-place="1"] { color:#ffdc73; background:#393728 }
+#ranking [data-place="2"] { color:#e1edff; background:#283e59 }
+#ranking [data-place="3"] { color:#ffbb87; background:#392f35 }
+#finish-rank { color:var(--gold); font-size:1.35rem }
+.rank-note, #rank-empty { margin:0; text-align:center }
+.rank-note { color:var(--muted); font-size:1rem }
+#rank-empty { padding:16px 0 }
+@media(max-height:420px) {
+  #ranking[open] { padding:8px; gap:6px }
+}

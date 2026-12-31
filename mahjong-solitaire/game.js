@@ -90,13 +90,55 @@ $('#album').onclick = () => {
   $('#best').textContent = r ? levelName() + ' の記録　' + r.score.toLocaleString() + '点・' + r.time + '秒・' + r.peak + 'コンボ' : '';
   $('#gallery').showModal();
 };
+const ranking = $('#ranking');
+const rankButtons = document.querySelectorAll('#rank-levels button');
+const rankDate = new Intl.DateTimeFormat('ja-JP', {year:'numeric', month:'2-digit', day:'2-digit'});
+
+function scoresFor(difficulty) {
+  const best = progress[difficulty];
+  if (Array.isArray(best?.top)) return best.top;
+  // Earlier versions saved only the best score, without its date.
+  return Number.isSafeInteger(best?.score) && best.score > 0 ? [{score:best.score, date:null}] : [];
+}
+
+function rankOf(rows, points) {
+  return rows.findIndex(row => row.score === points) + 1;
+}
+
+function showScores(difficulty) {
+  for (const button of rankButtons) {
+    button.setAttribute('aria-pressed', String(button.dataset.rank === difficulty));
+  }
+  const rows = scoresFor(difficulty);
+  const body = $('#rank-rows');
+  body.replaceChildren();
+  for (const entry of rows) {
+    const row = body.insertRow();
+    const place = rankOf(rows, entry.score);
+    row.dataset.place = place;
+    row.insertCell().textContent = place + '位';
+    row.insertCell().textContent = entry.score.toLocaleString('ja-JP') + '点';
+    row.insertCell().textContent = entry.date || '―';
+  }
+  $('#rank-empty').hidden = rows.length > 0;
+  $('#rank-list').scrollTop = 0;
+}
+
+$('#ranking-open').onclick = () => {
+  if (locked) return;
+  showScores(level);
+  ranking.showModal();
+};
+for (const button of rankButtons) button.onclick = () => showScores(button.dataset.rank);
+$('#ranking-close').onclick = () => ranking.close();
+
 function resetIdle() {
   idleSince = Date.now();
   idleStage = 0;
   $('#hint').classList.remove('guide');
   board.querySelectorAll('.hint,.lift').forEach(b => b.classList.remove('hint','lift'));
 }
-function paused() { return options.open || !titleScreen.hidden || document.hidden || $('#gallery').open || !restartDialog.hidden; }
+function paused() { return options.open || ranking.open || !titleScreen.hidden || document.hidden || $('#gallery').open || !restartDialog.hidden; }
 function idle() {
   if (!$('#auto').checked || locked || paused() || board.classList.contains('stuck')) return;
   const stage = Math.min(3, Math.floor((Date.now() - idleSince) / 10000));
@@ -351,7 +393,7 @@ function vibrate(pattern) {
   if (feedbackOn && !reduceMotion.matches && navigator.vibrate) navigator.vibrate(pattern);
 }
 
-const sharedTools = [$('#type-size'), soundButton, $('#album')];
+const sharedTools = [$('#type-size'), soundButton, $('#album'), $('#ranking-open')];
 function levelName() {
   const button = $('#levels [data-level="' + level + '"]');
   return button.querySelector('strong').textContent + '・' + button.querySelector('span').textContent;
@@ -390,7 +432,7 @@ function newGame() {
   gameScreen.hidden = false;
   gameScreen.inert = false;
   $('#game-tools').append($('#type-size'), soundButton);
-  $('.setup-card').append($('#album'));
+  $('.setup-card').append($('#album'), $('#ranking-open'));
   $('#level-name').textContent = levelName();
   $('.rules').open = false;
   window.scrollTo(0,0);
@@ -791,14 +833,22 @@ function showerPetals() {
   }
 }
 
+let completedRound = -1;
 function complete() {
+  if (completedRound === round) return;
+  completedRound = round;
+  const top = [{score, date:rankDate.format(new Date())}, ...scoresFor(level)]
+    .sort((a, b) => b.score - a.score).slice(0, 10);
+  const place = rankOf(top, score);
+  $('#finish-rank').hidden = !place;
+  $('#finish-rank').textContent = place ? 'ランキング ' + place + '位' : '';
 
   const best = progress[level];
   const records = [];
   if (best && peak > best.peak) records.push('最大コンボ更新！');
   if (best && seconds < best.time) records.push('最短時間を更新！');
   if (best && score > best.score) records.push('最高得点を更新！');
-  progress[level] = {score: Math.max(score, best?.score || 0), time: Math.min(seconds, best?.time ?? Infinity), peak: Math.max(peak, best?.peak || 0)};
+  progress[level] = {top, score: Math.max(score, best?.score || 0), time: Math.min(seconds, best?.time ?? Infinity), peak: Math.max(peak, best?.peak || 0)};
   paint($('#reward'), scene);
   $('#scene').textContent = scenes[scene] + (progress.count < 6 ? ' を風景帳に追加' : '');
   progress.count++;

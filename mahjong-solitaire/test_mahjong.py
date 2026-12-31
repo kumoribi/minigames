@@ -18,6 +18,9 @@ with sync_playwright() as engine:
     assert js("!titleScreen.hidden && !tiles.length && !started && seconds===0")
     assert page.locator("#levels button").count() == 3
     assert page.locator("#difficulty").count() == 0
+    page.click("#ranking-open")
+    assert page.is_visible("#rank-empty")
+    page.click("#ranking-close")
     page.click("#type-size")
     page.reload()
     assert js("document.documentElement.classList.contains('large')")
@@ -80,9 +83,13 @@ with sync_playwright() as engine:
     assert js("$('#total-score').textContent === '300点' && !msg.textContent")
     assert js("$('#score').textContent === '300'")
     page.click("#menu-open")
+    page.click("#ranking-open")
+    page.click('[data-rank="hard"]')
+    assert js("level==='easy' && paused() && !scoresFor('easy').length")
     before = js("seconds")
     page.wait_for_timeout(1100)
     assert js("seconds") == before
+    page.click("#ranking-close")
     page.keyboard.press("Escape")
     assert not js("paused()")
     menu_action("#shuffle")
@@ -127,6 +134,9 @@ with sync_playwright() as engine:
         page.wait_for_selector("#again", timeout=2500)
         assert js("activeTiles().length===0 && progress.count") == index+1
         assert js("$('#total-score').textContent === score.toLocaleString('ja-JP')+'点' && $('#result').textContent.endsWith($('#total-score').textContent)")
+        assert page.is_visible("#finish-rank")
+        js("complete()")
+        assert js("progress.count") == index + 1
         if index % 2:
             page.click("#clear-title-button")
             assert js("!titleScreen.hidden && !started && !locked")
@@ -179,6 +189,35 @@ with sync_playwright() as engine:
                 (innerWidth > innerHeight ? t.left >= b.right && t.top >= sample.bottom
                                          : t.top >= b.bottom && t.left >= sample.right);
         }"""), width
+    page.reload()
+    assert js("['easy','normal','hard'].map(d=>scoresFor(d).length)") == [4,1,1]
+    # A legacy high score has no timestamp. Separate rounds can tie.
+    js("""writeSetting('mahjong-album',JSON.stringify({count:1,easy:{score:850000,time:60,peak:9}}))""")
+    page.reload()
+    page.click("#ranking-open")
+    assert page.locator('#rank-rows td').all_text_contents() == ['1位','850,000点','―']
+    page.click("#ranking-close")
+    js("""async () => {
+      for (const points of [850000,800000,700000,600000,500000,400000,300000,200000,100000,100000,50000]) {
+        newGame(); score=points; tiles=[]; complete();
+        while(clearDialog.hidden) await new Promise(r=>setTimeout(r,15));
+        if(points===100000 && $('#finish-rank').textContent!=='ランキング 10位') throw Error('cutoff');
+      }
+    }""")
+    assert not page.is_visible('#finish-rank')
+    page.reload()
+    js("setLarge(true)")
+    page.click('#ranking-open')
+    assert page.locator('#rank-rows tr').count() == 10
+    assert page.locator('#rank-rows td:first-child').all_text_contents()[:3] == ['1位','1位','3位']
+    assert js("scoresFor('easy')[0].date && scoresFor('easy')[1].date===null && scoresFor('easy')[9].score===100000")
+    for width, height in [(320,640), (390,844), (568,320), (844,390), (1280,840)]:
+        page.set_viewport_size({"width":width,"height":height})
+        assert js("ranking.scrollHeight<=ranking.clientHeight+1 && $('#rank-list').scrollWidth<=$('#rank-list').clientWidth")
+        page.locator('#rank-rows tr').last.scroll_into_view_if_needed()
+        assert js("$('#ranking-close').getBoundingClientRect().top>=0")
+    page.click('[data-rank="normal"]')
+    assert page.is_visible("#rank-empty")
     assert not errors, errors
     browser.close()
     print("PASS")

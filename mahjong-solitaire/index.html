@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#0b1c35">
   <meta name="description" content="積み上がった麻雀牌から同じ図柄のペアを取り除く麻雀ソリティア">
-  <link rel="stylesheet" href="style.css?v=20">
+  <link rel="stylesheet" href="style.css?v=21">
   <link rel="stylesheet" href="effects.css?v=3">
   <title>麻雀ソリティア | ミニゲーム集</title>
 </head>
@@ -63,6 +63,7 @@
 
     <section class="setup-card" aria-label="ゲーム設定">
       <strong id="level-name"></strong>
+      <button id="ranking-open" aria-haspopup="dialog">ランキング</button>
       <button id="album">風景帳 0 / 6</button>
     </section>
 
@@ -86,7 +87,7 @@
       <p>時間制限はありません。星のついた金色の牌は得点が3倍。コンボの目安は、かんたん6秒・ふつう5秒・むずかしい4秒です。</p>
       <p>迷ったら「ヒント」、ペアがなければ「シャッフル」。途中でもメニューから並べ替えられます。どちらも何度でも使え、減点はありません。「戻す」で前のペアを消す直前に戻れます。</p>
       <p>自動ヒントは10秒でボタン、20秒でペアが黄色になり、30秒で少し浮きます。全て消すと風景帳に絵が加わります。</p>
-      <p>「文字 大」で案内やボタンの文字を大きくできます。設定・風景・難易度別の最高記録をこのブラウザに保存します。メニューと別タブでは計時を休みます。タイトルへ戻ると現在の山は終了します。再読み込み時もタイトルから始まります。難易度はタイトルで選べます。</p>
+      <p>「文字 大」で案内やボタンの文字を大きくできます。ランキングには難易度ごとにクリアした得点の上位10件が残ります。同点は同じ順位で、新しい順に並びます。過去の最高点は日付を「―」と表示します。設定・風景・ランキング・難易度別の最高記録をこのブラウザに保存します。サイトデータを消すと記録も消えます。メニューと別タブでは計時を休みます。タイトルへ戻ると現在の山は終了します。再読み込み時もタイトルから始まります。難易度はタイトルで選べます。</p>
     </details>
     <div class="menu-actions">
       <button id="shuffle">シャッフル</button>
@@ -95,6 +96,25 @@
     </div>
   </dialog>
 
+  <dialog id="ranking" aria-labelledby="ranking-title">
+    <header class="hero">
+      <h2 id="ranking-title">ランキング</h2>
+      <button id="ranking-close" autofocus>閉じる</button>
+    </header>
+    <div id="rank-levels" role="group" aria-label="記録の難易度">
+      <button data-rank="easy">かんたん</button>
+      <button data-rank="normal">ふつう</button>
+      <button data-rank="hard">むずかしい</button>
+    </div>
+    <div id="rank-list" tabindex="0" aria-label="上位10件">
+      <table>
+        <thead><tr><th>順位</th><th>得点</th><th>達成日</th></tr></thead>
+        <tbody id="rank-rows"></tbody>
+      </table>
+      <p id="rank-empty">まだ記録がありません</p>
+    </div>
+    <p class="rank-note">このブラウザの上位10件</p>
+  </dialog>
   <dialog id="gallery" aria-label="風景帳">
     <form method="dialog"><strong>風景帳</strong><button>閉じる</button></form>
     <div id="preview" class="painting"></div><p id="caption"></p>
@@ -118,12 +138,12 @@
       <div class="painting" id="reward"><div id="blossoms" aria-hidden="true"></div></div><p id="scene"></p>
       <small>ALL CLEAR!</small>
       <h2 id="clear-title">山を制覇！</h2>
-      <p id="result"></p><p id="records"></p>
+      <p id="result"></p><strong id="finish-rank" hidden></strong><p id="records"></p>
       <button id="again" class="primary-action" type="button">次の山へ</button>
       <button id="clear-title-button" type="button">タイトルへ</button>
     </section>
   </div>
 
-  <script src="game.js?v=20"></script>
+  <script src="game.js?v=21"></script>
 </body>
 </html>
