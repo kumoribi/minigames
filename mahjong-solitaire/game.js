@@ -37,7 +37,6 @@ let seconds = 0;
 let timer = 0;
 let started = false;
 let locked = false;
-let lastMatch = 0;
 let combo = 0;
 
 let totalTiles = 0;
@@ -51,8 +50,7 @@ if (!Object.hasOwn(CFG, level)) level = 'easy';
 
 const $ = selector => document.querySelector(selector);
 const scenes = ['桜の庭園', '紅葉の五重塔', '雪の温泉街', '夏の海', '月夜の竹林', '錦鯉の池'];
-const windows = { easy: 6000, normal: 5000, hard: 4000 };
-let scene, treasure, peak, idleSince, idleStage, round = 0;
+let scene, treasure, peak, round = 0;
 let progress = {};
 function readSetting(key) {
   try { return localStorage.getItem(key); } catch { return null; }
@@ -132,31 +130,14 @@ $('#ranking-open').onclick = () => {
 for (const button of rankButtons) button.onclick = () => showScores(button.dataset.rank);
 $('#ranking-close').onclick = () => ranking.close();
 
-function resetIdle() {
-  idleSince = Date.now();
-  idleStage = 0;
-  $('#hint').classList.remove('guide');
-  board.querySelectorAll('.hint,.lift').forEach(b => b.classList.remove('hint','lift'));
+function clearHints() {
+  board.querySelectorAll('.hint').forEach(b => b.classList.remove('hint'));
 }
 function paused() { return options.open || ranking.open || !titleScreen.hidden || document.hidden || $('#gallery').open || !restartDialog.hidden; }
-function idle() {
-  if (!$('#auto').checked || locked || paused() || board.classList.contains('stuck')) return;
-  const stage = Math.min(3, Math.floor((Date.now() - idleSince) / 10000));
-  if (stage <= idleStage) return;
-  idleStage = stage;
-  $('#hint').classList.toggle('guide', stage === 1);
-  if (stage >= 2) hint(true);
-  if (stage === 3) board.querySelectorAll('.hint').forEach(b => b.classList.add('lift'));
-}
-function loadAuto() {
-  const pref = readSetting('mahjong-auto-' + level);
-  $('#auto').checked = pref ? pref === 'on' : level !== 'hard';
-}
-$('#auto').onchange = () => writeSetting('mahjong-auto-' + level, $('#auto').checked ? 'on' : 'off');
 document.addEventListener('click', event => {
   const tapped = event.target.closest('.tile.hint');
   const partner = tapped && [...board.querySelectorAll('.hint')].find(t => t !== tapped);
-  resetIdle();
+  clearHints();
   // Keep the second tile easy to find after the first tap rerenders the board.
   if (partner) setTimeout(() => {
     if (!locked && selected === Number(tapped.dataset.id)) {
@@ -164,9 +145,8 @@ document.addEventListener('click', event => {
     }
   });
 }, true);
-document.addEventListener('visibilitychange', resetIdle);
-$('#gallery').onclose = resetIdle;
-setInterval(idle, 500);
+document.addEventListener('visibilitychange', clearHints);
+$('#gallery').onclose = clearHints;
 
 
 function shuffle(values) {
@@ -438,8 +418,7 @@ function newGame() {
   window.scrollTo(0,0);
   resetGlow();
   round++;
-  resetIdle();
-  loadAuto();
+  clearHints();
   albumCount();
   scene = progress.count % scenes.length;
   paint($('#view'), scene);
@@ -456,7 +435,6 @@ function newGame() {
   score = 0;
   seconds = 0;
   combo = 0;
-  lastMatch = 0;
   started = false;
   locked = false;
   totalTiles = tiles.length;
@@ -611,13 +589,12 @@ function choose(tile, element) {
   }
 
   locked = true;
-  history.push({ tiles: tiles.map(t => ({ ...t })), score, combo, lastMatch, peak });
+  history.push({ tiles: tiles.map(t => ({ ...t })), score, combo, peak });
   const gold = tile.face === treasure;
   const final = activeTiles().length === 2;
   const currentRound = round;
 
-  combo = lastMatch && Date.now() - lastMatch <= windows[level] ? combo + 1 : 1;
-  lastMatch = Date.now();
+  combo++;
   peak = Math.max(combo, peak);
   const gain = Math.round(100 * combo * CFG[level].mult * (gold ? 3 : 1));
   score += gain;
@@ -641,7 +618,7 @@ function choose(tile, element) {
     first.active = tile.active = false;
     locked = false;
 
-    resetIdle();
+    clearHints();
     render();
     if (final) complete();
   }, reduceMotion.matches ? 40 : 500);
@@ -724,20 +701,30 @@ function revealWave(element) {
   wave.style.top = `${center.y}px`;
 }
 
-function hint(automatic = false) {
+function useAid(cost) {
+  score = Math.max(0, score - cost);
+  combo = 0;
+  resetGlow();
+  // Undo only reverses pairs. Older snapshots must retain every later penalty.
+  for (const previous of history) {
+    previous.score = Math.max(0, previous.score - cost);
+    previous.combo = 0;
+  }
+  updateScore();
+}
+
+function hint() {
   if (locked) return;
   const available = activeTiles().filter(tile => free(tile));
   const chosen = available.find(t => t.id === selected);
   const first = [chosen, ...available].find(t => t && available.some(u => u !== t && u.face === t.face));
   if (!first) return updateHUD();
   const pair = available.find(t => t !== first && t.face === first.face);
-  board.querySelectorAll('.hint').forEach(b => b.classList.remove('hint','lift'));
+  useAid(50);
+  clearHints();
   for (const tile of [first, pair]) board.querySelector('[data-id="' + tile.id + '"]').classList.add('hint');
-  if (automatic && first !== chosen && chosen) setMessage('黄色の2枚を選択');
-  if (!automatic) {
-    setMessage(first === chosen ? '黄色をもう1枚' : '黄色の2枚を選択', 'success');
-    playSound('reveal');
-  }
+  setMessage(first === chosen ? '黄色をもう1枚' : '黄色の2枚を選択', 'success');
+  playSound('reveal');
 }
 
 function undo() {
@@ -749,7 +736,6 @@ function undo() {
   peak = previous.peak;
   score = previous.score;
   combo = previous.combo;
-  lastMatch = previous.lastMatch;
   selected = null;
   setMessage('');
   playSound('undo');
@@ -779,10 +765,8 @@ function reshuffle() {
       }
     }
   }
-  resetGlow();
-  lastMatch = 0;
+  useAid(100);
   selected = null;
-  combo = 0;
   remaining.forEach(tile => { tile.revealed = free(tile); });
   render();
   board.classList.remove('shuffling');
@@ -814,7 +798,7 @@ function cancelChange() {
   gameScreen.inert = false;
   restartDialog.hidden = true;
   $('#menu-open').focus();
-  resetIdle();
+  clearHints();
 }
 
 function showerPetals() {
@@ -907,7 +891,7 @@ $('#menu-open').onclick = () => {
   $('#menu-close').focus();
 };
 $('#menu-close').onclick = () => options.close();
-options.onclose = resetIdle;
+options.onclose = clearHints;
 $('#rescue').onclick = reshuffle;
 $('#shuffle').onclick = () => { options.close(); reshuffle(); };
 $('#restart').onclick = () => requestChange(false);

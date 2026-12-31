@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#0b1c35">
   <meta name="description" content="積み上がった麻雀牌から同じ図柄のペアを取り除く麻雀ソリティア">
-  <link rel="stylesheet" href="style.css?v=21">
+  <link rel="stylesheet" href="style.css?v=22">
   <link rel="stylesheet" href="effects.css?v=3">
   <title>麻雀ソリティア | ミニゲーム集</title>
 </head>
@@ -41,9 +41,9 @@
     </div>
 
     <nav class="actions" aria-label="ゲーム操作">
-      <button id="hint" class="primary-action" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4M9 15C9 12 5 12 5 8a7 7 0 1114 0c0 4-4 4-4 7Z"/></svg>ヒント</button>
+      <button id="hint" class="primary-action" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4M9 15C9 12 5 12 5 8a7 7 0 1114 0c0 4-4 4-4 7Z"/></svg>ヒント<small>−50点</small></button>
       <button id="undo" type="button" disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4 3 10l6 6M3 10h10a7 7 0 017 7v3"/></svg>戻す</button>
-      <button id="rescue" hidden type="button"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h3c5 0 6 12 12 12h3m-4-4 4 4-4 4M3 18h3q2 0 4-3M14 9q2-3 4-3h3m-4-4 4 4-4 4"/></svg>シャッフル</button>
+      <button id="rescue" hidden type="button"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h3c5 0 6 12 12 12h3m-4-4 4 4-4 4M3 18h3q2 0 4-3M14 9q2-3 4-3h3m-4-4 4 4-4 4"/></svg>シャッフル<small>−100点</small></button>
       <button id="menu-open" aria-haspopup="dialog">メニュー</button>
     </nav>
 
@@ -77,20 +77,19 @@
     <div class="progress-track" aria-hidden="true"><i id="progress-bar"></i></div>
 
     <div class="extras">
-      <label><input id="auto" type="checkbox"> 自動ヒント</label>
       <span id="board-id" class="board-id"></span>
     </div>
     <details class="rules">
       <summary>遊び方</summary>
       <p>白い牌の中から同じ絵を2枚選びます。選んだ牌は青い枠とチェック印、ヒントは黄色の面と破線で示します。上に牌が重ならず、横画面では左右、縦画面では上下のどちらかが空いた牌を取れます。画面を回しても取れる牌は変わりません。</p>
       <p>数字が同じでも、下の印（萬・竹・丸）が違うとペアになりません。続けてそろえるとコンボになり、得点と演出が強くなります。</p>
-      <p>時間制限はありません。星のついた金色の牌は得点が3倍。コンボの目安は、かんたん6秒・ふつう5秒・むずかしい4秒です。</p>
-      <p>迷ったら「ヒント」、ペアがなければ「シャッフル」。途中でもメニューから並べ替えられます。どちらも何度でも使え、減点はありません。「戻す」で前のペアを消す直前に戻れます。</p>
-      <p>自動ヒントは10秒でボタン、20秒でペアが黄色になり、30秒で少し浮きます。全て消すと風景帳に絵が加わります。</p>
+      <p>時間制限はありません。ゆっくり考えてもコンボは続きます。星のついた金色の牌は得点が3倍です。</p>
+      <p>「ヒント」は50点、「シャッフル」は手詰まりのときも100点引かれます。どちらもコンボが切れ、次のペアは1倍からです。0点でも使え、点数はマイナスになりません。</p>
+      <p>「戻す」は直前のペアとその加点を取り消します。ヒントやシャッフルの減点とコンボのリセットは取り消せません。全て消すと風景帳に絵が加わります。</p>
       <p>「文字 大」で案内やボタンの文字を大きくできます。ランキングには難易度ごとにクリアした得点の上位10件が残ります。同点は同じ順位で、新しい順に並びます。過去の最高点は日付を「―」と表示します。設定・風景・ランキング・難易度別の最高記録をこのブラウザに保存します。サイトデータを消すと記録も消えます。メニューと別タブでは計時を休みます。タイトルへ戻ると現在の山は終了します。再読み込み時もタイトルから始まります。難易度はタイトルで選べます。</p>
     </details>
     <div class="menu-actions">
-      <button id="shuffle">シャッフル</button>
+      <button id="shuffle">シャッフル −100点</button>
       <button id="restart">新しい山</button>
       <button id="to-title">タイトルへ</button>
     </div>
@@ -144,6 +143,6 @@
     </section>
   </div>
 
-  <script src="game.js?v=21"></script>
+  <script src="game.js?v=22"></script>
 </body>
 </html>

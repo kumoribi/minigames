@@ -47,6 +47,7 @@ with sync_playwright() as engine:
             assert js("Array.from(document.querySelectorAll('.actions button:not([hidden])')).every(b=>b.offsetHeight>=44)")
             assert js("document.documentElement.scrollHeight <= innerHeight + 1")
             assert page.locator(".actions button:visible").count() == 3
+            assert js("$('#hint').scrollWidth <= $('#hint').clientWidth && $('#hint').scrollHeight <= $('#hint').clientHeight")
             if width == 390:
                 assert page.locator(".tile").first.bounding_box()["width"] >= {"easy":93,"normal":74,"hard":62}[level]
             menu_action("#type-size")
@@ -60,12 +61,7 @@ with sync_playwright() as engine:
     menu_action("#type-size")
     page.click("#menu-close")
     page.wait_for_timeout(100)
-    for delay, selector, n in [(10, "#hint.guide", 1), (20, ".tile.hint", 2), (30, ".lift", 2)]:
-        js(f"idleSince=Date.now()-{delay*1000};idle()")
-        assert page.locator(selector).count() == n, (selector,js("[idleStage, paused(),locked,level]"))
-    menu_action("#auto")
-    page.click("#menu-close")
-    js("idleSince=Date.now()-31000;idle()")
+    assert not page.locator("#auto").count()
     assert not page.locator(".hint").count()
     js("$('.blocked').click()")
     assert js("!started && !score")
@@ -92,7 +88,25 @@ with sync_playwright() as engine:
     page.click("#ranking-close")
     page.keyboard.press("Escape")
     assert not js("paused()")
+    # Advance the clock an hour and find a legal pair without asking for a hint.
+    js("""() => {
+        const now = Date.now;
+        Date.now = () => now() + 3600000;
+        const freeTiles = activeTiles().filter(t=>free(t));
+        const a = freeTiles.find(t=>freeTiles.some(u=>t!==u && t.face===u.face));
+        const b = freeTiles.find(t=>t!==a && t.face===a.face);
+        treasure = null;
+        for (const t of [a,b]) board.querySelector('[data-id="'+t.id+'"]').click();
+        Date.now = now;
+    }""")
+    page.wait_for_function("!locked")
+    assert js("score===500 && combo===2")
+    page.click("#hint")
+    assert js("score===450 && combo===0 && $('#total-score').textContent==='450点'")
+    page.click("#undo")
+    assert js("score===250 && combo===0")
     menu_action("#shuffle")
+    assert js("score===150 && combo===0")
     page.click("#undo")
     assert js("score===0 && activeTiles().length===36 && peak===0")
     assert page.locator("#total-score").inner_text() == "0点"
@@ -109,9 +123,12 @@ with sync_playwright() as engine:
     page.click("#restart-cancel")
     assert js("started")
     # A vertical stack cannot be fixed by swapping faces.
-    js("""selected=null;tiles=tiles.slice(0,2).map((t,z)=>({...t,z,x2:0,y2:0,face:F[0]}));render()""")
+    js("""score=75;combo=4;selected=null;tiles=tiles.slice(0,2).map((t,z)=>({...t,z,x2:0,y2:0,face:F[0]}));render()""")
     assert js("!availablePairs() && !$('#rescue').hidden && $('#hint').hidden")
+    js("hint()")
+    assert js("score===75 && combo===4")
     page.click("#rescue")
+    assert js("score===0 && combo===0")
     assert js("availablePairs()===1")
     for index, level in enumerate(["easy", "normal", "hard", "easy", "easy", "easy"]):
         if js("titleScreen.hidden"):
@@ -134,6 +151,7 @@ with sync_playwright() as engine:
         page.wait_for_selector("#again", timeout=2500)
         assert js("activeTiles().length===0 && progress.count") == index+1
         assert js("$('#total-score').textContent === score.toLocaleString('ja-JP')+'点' && $('#result').textContent.endsWith($('#total-score').textContent)")
+        assert js("scoresFor(level).some(row=>row.score===score)")
         assert page.is_visible("#finish-rank")
         js("complete()")
         assert js("progress.count") == index + 1
@@ -150,7 +168,7 @@ with sync_playwright() as engine:
     assert page.locator("#pictures button:enabled").count() == 6
     page.click("#gallery form button")
     page.click('[data-level="easy"]')
-    assert js("progress.hard.score > 0 && !$('#auto').checked")
+    assert js("progress.hard.score > 0 && !$('#auto')")
     # Effects are decorative. They must leave the same targets clickable.
     for width, height in [(390, 844), (1280, 840)]:
         page.set_viewport_size({"width": width, "height": height})
