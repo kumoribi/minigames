@@ -182,3 +182,72 @@
   #effect-layer, #confetti, #blossoms, #board[data-glow]::after { display: none; }
   #board.shuffling .tile .face { animation: none; }
 }
+
+#finish-rank svg { display:none }
+[data-award="gold"] { --metal:#ffda62; --halo:#ffa311 }
+[data-award="silver"] { --metal:#e1f5ff; --halo:#55acff }
+[data-award="bronze"] { --metal:#ffb879; --halo:#ff792e }
+#dialog.podium section { border-color:var(--metal) }
+#dialog.podium #finish-rank {
+  display:flex; gap:8px; align-items:center; justify-content:center;
+  color:var(--metal); font-size:clamp(23px,6vw,1.65rem);
+  background:linear-gradient(90deg,transparent,#04162c 22% 78%,transparent);
+  padding:3px 0;
+}
+#dialog.podium #finish-rank svg {
+  display:block; width:1.8em; height:1.8em; filter:drop-shadow(0 1px 4px #0008);
+}
+[data-award="gold"] .medal, #dialog:not([data-award="gold"]) .crown { display:none }
+#blossoms b {
+  position:absolute; background:var(--metal);
+  box-shadow:0 0 6px 2px var(--halo); animation:award-flight 1.15s ease-out both;
+}
+#blossoms .firework {
+  width:12cqw; height:1.3cqw; border-radius:100%;
+  background:linear-gradient(90deg,transparent,var(--halo) 45%,#fffdd1 85%);
+  transform-origin:0 50%;
+}
+#blossoms .firework::after {
+  content:""; position:absolute; right:-1cqw; top:-1cqw; width:3.3cqw; height:3.3cqw;
+  border-radius:50%; background:#fff; box-shadow:0 0 7px 2px var(--metal);
+}
+#blossoms .award-star {
+  width:9cqw; height:9cqw; animation-name:award-drift;
+  background:radial-gradient(white 15%,var(--metal) 38%,var(--halo) 70%);
+  clip-path:polygon(50% 0,63% 35%,100% 50%,63% 65%,50% 100%,37% 65%,0 50%,37% 35%);
+}
+@keyframes award-flight {
+  0% { opacity:0; transform:rotate(var(--angle)) scale(.1) }
+  18% { opacity:1 }
+  60% { opacity:1; transform:translateY(2cqw) rotate(var(--angle)) translateX(var(--reach)) scale(.85) }
+  100% { opacity:0; transform:translateY(13cqw) rotate(var(--angle)) translateX(calc(var(--reach) * 1.14)) scale(.12) }
+}
+@keyframes award-drift {
+  0% { opacity:0; transform:translateY(-8cqw) scale(.25) }
+  36% { opacity:1; transform:rotate(35deg) scale(1.12) }
+  100% { opacity:0; transform:translateY(16cqw) rotate(100deg) scale(.45) }
+}
+
+@media (max-height:740px) {
+  #dialog.podium section { padding:10px }
+  #dialog.podium section > small { display:none }
+  #dialog.podium :is(h2,p) { margin:4px 0 }
+  #dialog.podium h2 { font-size:1.18rem }
+  #dialog.podium #reward { width:min(100%,33dvh) }
+  #dialog.podium #finish-rank { font-size:24px }
+  #dialog.podium :is(#scene,#records) { font-size:1rem; line-height:1.25 }
+}
+@media (orientation:landscape) and (max-height:740px) {
+  #dialog.podium section {
+    display:grid; width:min(96vw,800px); column-gap:14px;
+    grid-template-columns:minmax(0, 2fr) minmax(0, 3fr);
+    grid-template-rows:auto auto auto auto auto auto;
+    align-items:center;
+  }
+  #dialog.podium #reward { grid-area:1/1/6/2; width:min(100%,62dvh) }
+  #dialog.podium #scene { grid-area:6/1; font-size:clamp(16px,3vw,1rem) }
+  #dialog.podium section > :is(h2,#result,#finish-rank,#records,button) { grid-column:2 }
+  #dialog.podium button { min-height:46px }
+  #dialog.podium :is(h2,p) { margin:2px 0 }
+  #dialog.podium #records { font-size:17px }
+}

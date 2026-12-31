@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0b1c35">
   <meta name="description" content="積み上がった麻雀牌から同じ図柄のペアを取り除く麻雀ソリティア">
   <link rel="stylesheet" href="style.css?v=22">
-  <link rel="stylesheet" href="effects.css?v=3">
+  <link rel="stylesheet" href="effects.css?v=4">
   <title>麻雀ソリティア | ミニゲーム集</title>
 </head>
 <body>
@@ -137,12 +137,27 @@
       <div class="painting" id="reward"><div id="blossoms" aria-hidden="true"></div></div><p id="scene"></p>
       <small>ALL CLEAR!</small>
       <h2 id="clear-title">山を制覇！</h2>
-      <p id="result"></p><strong id="finish-rank" hidden></strong><p id="records"></p>
+      <p id="result"></p><strong id="finish-rank" hidden><svg viewBox="0 0 64 64" aria-hidden="true">
+        <g class="crown" fill="currentColor">
+          <path d="M5 20 19 31 32 9 45 31 59 20 52 48H12Z"/>
+          <rect x="12" y="51" width="40" height="6" rx="3"/>
+          <circle cx="5" cy="18" r="4"/><circle cx="59" cy="18" r="4"/><circle cx="32" cy="8" r="5"/>
+          <path fill="#a42a43" d="m32 26 6 9-6 9-6-9Z"/>
+          <path fill="#fff2a6" d="M13 44 7 24 20 34 29 19 19 44Z"/>
+        </g>
+        <g class="medal">
+          <path fill="#ec5870" d="M6 3H24L42 32H24Z"/>
+          <path fill="#629fff" d="M58 3H40L22 32H40Z"/>
+          <circle cx="32" cy="40" r="22" fill="currentColor"/>
+          <circle cx="32" cy="40" r="17" fill="#102744" stroke="#fff" stroke-width="1.5"/>
+          <path fill="currentColor" d="m32 26 4 9 10 1-8 7 3 10-9-5-9 5 3-10-8-7 10-1Z"/>
+        </g>
+      </svg><span></span></strong><p id="records"></p>
       <button id="again" class="primary-action" type="button">次の山へ</button>
       <button id="clear-title-button" type="button">タイトルへ</button>
     </section>
   </div>
 
-  <script src="game.js?v=22"></script>
+  <script src="game.js?v=23"></script>
 </body>
 </html>

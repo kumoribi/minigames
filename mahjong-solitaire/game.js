@@ -801,9 +801,37 @@ function cancelChange() {
   clearHints();
 }
 
-function showerPetals() {
+function celebrateRank(place, budget) {
+  const layer = $('#blossoms');
+  const gold = place === 1;
+  const count = Math.min(budget, gold ? 28 : 16);
+  for (let i = 0; i < count; i++) {
+    const spark = document.createElement('b');
+    if (gold) {
+      const second = i % 2;
+      spark.className = 'firework';
+      spark.style.left = second ? '69%' : '32%';
+      spark.style.top = second ? '48%' : '34%';
+      spark.style.setProperty('--angle', (Math.floor(i / 2) * 360 / 14 + second * 12) + 'deg');
+      spark.style.setProperty('--reach', (i % 4 < 2 ? 29 : 21) + 'cqw');
+      spark.style.animationDelay = second ? '.38s' : '.04s';
+    } else {
+      spark.className = 'award-star';
+      spark.style.left = (8 + (i % 4) * 22 + Math.random() * 10) + '%';
+      spark.style.top = (10 + Math.floor(i / 4) * 19 + Math.random() * 9) + '%';
+      spark.style.animationDelay = (i % 5 * .1) + 's';
+    }
+    layer.append(spark);
+    setTimeout(() => spark.remove(), 1600);
+  }
+  return count;
+}
+
+function showerPetals(place = 0) {
   if (reduceMotion.matches) return;
-  const count = Math.min(42, MAX_EFFECTS - effectLayer.childElementCount);
+  const podium = place >= 1 && place <= 3;
+  const budget = Math.min(42, MAX_EFFECTS - effectLayer.childElementCount);
+  const count = podium ? budget - celebrateRank(place, budget) : budget;
   for (let i = 0; i < count; i++) {
     const petal = document.createElement('i');
     petal.style.left = ((i + Math.random()) / count * 100) + '%';
@@ -811,7 +839,7 @@ function showerPetals() {
     petal.style.setProperty('--sway', (i % 2 ? 1 : -1) * (20 + Math.random() * 62) + 'px');
     petal.style.setProperty('--spin', (130 + Math.random() * 340) + 'deg');
     petal.style.animationDelay = (Math.random() * .38 - .22) + 's';
-    const layer = i % 3 === 0 ? $('#blossoms') : confetti;
+    const layer = !podium && i % 3 === 0 ? $('#blossoms') : confetti;
     layer.append(petal);
     setTimeout(() => petal.remove(), 1600);
   }
@@ -825,7 +853,9 @@ function complete() {
     .sort((a, b) => b.score - a.score).slice(0, 10);
   const place = rankOf(top, score);
   $('#finish-rank').hidden = !place;
-  $('#finish-rank').textContent = place ? 'ランキング ' + place + '位' : '';
+  clearDialog.classList.toggle('podium', place >= 1 && place <= 3);
+  clearDialog.dataset.award = ['none', 'gold', 'silver', 'bronze'][place] || 'none';
+  $('#finish-rank span').textContent = place ? 'ランキング ' + place + '位' : '';
 
   const best = progress[level];
   const records = [];
@@ -849,8 +879,9 @@ function complete() {
   setTimeout(() => {
     gameScreen.inert = true;
     clearDialog.hidden = false;
-    showerPetals();
-    document.querySelector('#again').focus();
+    showerPetals(place);
+    clearDialog.querySelector('section').scrollTop = 0;
+    $('#again').focus({preventScroll:true});
   }, reduceMotion.matches ? 40 : 620);
 }
 

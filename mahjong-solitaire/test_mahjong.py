@@ -219,7 +219,7 @@ with sync_playwright() as engine:
       for (const points of [850000,800000,700000,600000,500000,400000,300000,200000,100000,100000,50000]) {
         newGame(); score=points; tiles=[]; complete();
         while(clearDialog.hidden) await new Promise(r=>setTimeout(r,15));
-        if(points===100000 && $('#finish-rank').textContent!=='ランキング 10位') throw Error('cutoff');
+        if(points===100000 && $('#finish-rank span').textContent!=='ランキング 10位') throw Error('cutoff');
       }
     }""")
     assert not page.is_visible('#finish-rank')
@@ -236,6 +236,35 @@ with sync_playwright() as engine:
         assert js("$('#ranking-close').getBoundingClientRect().top>=0")
     page.click('[data-rank="normal"]')
     assert page.is_visible("#rank-empty")
+    # Award type follows the displayed rank, including ties. The picture stays
+    # visible when the primary action receives focus on short landscape screens.
+    page.click('#ranking-close')
+    for width,height,motion in [(390,844,'no-preference'),(568,320,'no-preference'),(1280,840,'reduce')]:
+        page.set_viewport_size({"width":width, "height":height})
+        page.emulate_media(reduced_motion=motion)
+        page.wait_for_function(f"reduceMotion.matches === {str(motion=='reduce').lower()}")
+        for place,award in [(1,'gold'),(2,'silver'),(3,'bronze'),(4,'none'),(11,'none')]:
+            js("""place => {
+              newGame(); score=20000;
+              progress[level]={score:30000,time:30,peak:9,top:[
+                ...Array.from({length:place-1},()=>({score:30000})),{score}]};
+              tiles=[];complete();
+            }""",place)
+            page.wait_for_function('!clearDialog.hidden')
+            assert js("clearDialog.dataset.award") == award
+            assert page.is_visible('#finish-rank svg') == (place<=3)
+            assert page.is_visible('#finish-rank') == (place<=10)
+            if place<=3:
+                assert js("$('#reward').getBoundingClientRect().top >= 0 && $('#again').getBoundingClientRect().bottom <= innerHeight")
+                assert page.is_visible('#finish-rank .crown') == (place==1)
+            if motion=='reduce':
+                assert js("!$('#blossoms').childElementCount && !confetti.childElementCount")
+            else:
+                assert page.locator('#blossoms .firework').count() == (28 if place==1 else 0)
+                assert page.locator('#blossoms .award-star').count() == (16 if place in (2,3) else 0)
+                assert js("$('#blossoms').childElementCount + confetti.childElementCount + effectLayer.childElementCount <= 64")
+            page.click('#again')
+            assert js("!$('#blossoms').childElementCount && !confetti.childElementCount")
     assert not errors, errors
     browser.close()
     print("PASS")
