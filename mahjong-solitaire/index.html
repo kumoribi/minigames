@@ -3,22 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#0b281d">
+  <meta name="theme-color" content="#0b1c35">
   <meta name="description" content="積み上がった麻雀牌から同じ図柄のペアを取り除く麻雀ソリティア">
-  <link rel="stylesheet" href="style.css?v=16">
+  <link rel="stylesheet" href="style.css?v=17">
   <link rel="stylesheet" href="effects.css?v=2">
   <title>麻雀ソリティア | ミニゲーム集</title>
 </head>
 <body>
   <main class="game-shell">
-    <a class="back-link" href="../">‹ ミニゲーム集</a>
-
     <header class="hero">
       <div>
-        <p class="eyebrow">MAHJONG SOLITAIRE</p>
         <h1>麻雀ソリティア</h1>
-        <p class="subtitle">同じ絵を2枚ずつ選ぼう</p>
       </div>
+      <button id="type-size" aria-pressed="false">文字 大</button>
       <button id="sound" class="icon-button" type="button" aria-label="効果音と振動を切り替える" aria-pressed="true">
         <span aria-hidden="true">🔊</span>
       </button>
@@ -27,13 +24,13 @@
     <section class="setup-card" aria-label="ゲーム設定">
       <label class="difficulty-label" for="difficulty">
         <span>難易度</span>
-        <select id="difficulty">
+        <select id="difficulty" aria-label="難易度">
           <option value="easy">かんたん・36枚</option>
           <option value="normal">ふつう・72枚</option>
           <option value="hard">むずかしい・108枚</option>
         </select>
       </label>
-      <span id="board-id" class="board-id"></span>
+      <button id="album">風景帳 0 / 6</button>
     </section>
 
     <section class="status-grid" aria-label="ゲーム状況">
@@ -52,28 +49,31 @@
       <div id="confetti" aria-hidden="true"></div>
     </section>
 
-    <p id="message" class="message" role="status" aria-live="polite">表向きの牌を選んでください</p>
+    <div class="prompt"><div id="sample" aria-hidden="true" hidden></div>
+      <p id="message" class="message" role="status" aria-live="polite">同じ絵を2枚選ぼう</p>
+    </div>
 
     <nav class="actions" aria-label="ゲーム操作">
-      <button id="hint" class="primary-action" type="button"><span aria-hidden="true">💡</span> ヒント</button>
-      <button id="undo" type="button" disabled><span aria-hidden="true">↶</span> 戻す</button>
-      <button id="shuffle" type="button"><span aria-hidden="true">⤨</span> シャッフル</button>
-      <button id="restart" class="quiet-action" type="button"><span aria-hidden="true">↻</span> 新しい山</button>
+      <button id="hint" class="primary-action" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4M9 15C9 12 5 12 5 8a7 7 0 1114 0c0 4-4 4-4 7Z"/></svg>ヒント</button>
+      <button id="undo" type="button" disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4 3 10l6 6M3 10h10a7 7 0 017 7v3"/></svg>戻す</button>
+      <button id="shuffle" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h3c5 0 6 12 12 12h3m-4-4 4 4-4 4M3 18h3q2 0 4-3M14 9q2-3 4-3h3m-4-4 4 4-4 4"/></svg>シャッフル</button>
+      <button id="restart" class="quiet-action" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2 19 10 5l5 9 3-5 5 10ZM7 10l3 2 3-2"/></svg>新しい山</button>
     </nav>
 
     <div class="extras">
       <label><input id="auto" type="checkbox"> 自動ヒント</label>
-      <button id="album">風景帳 0 / 6</button>
+      <span id="board-id" class="board-id"></span>
     </div>
     <details class="rules">
       <summary>遊び方</summary>
-      <p>表向きの同じ牌を2枚選ぶと取り除けます。上に牌がなく、左右どちらかが空いている牌だけ取得できます。</p>
-      <p>素早く続けてそろえるとコンボになり、得点と演出が強くなります。</p>
+      <p>白い牌の中から同じ絵を2枚選びます。選んだ牌は青い枠とチェック印、ヒントは黄色の面と破線で示します。上に牌がなく、左右どちらかが空いている牌だけ取得できます。</p>
+      <p>数字が同じでも、下の印（萬・竹・丸）が違うとペアになりません。続けてそろえるとコンボになり、得点と演出が強くなります。</p>
       <p>時間制限はありません。星のついた金色の牌は得点が3倍。コンボの目安は、かんたん6秒・ふつう5秒・むずかしい4秒です。</p>
       <p>迷ったら「ヒント」、ペアがなければ「シャッフル」。どちらも何度でも使え、減点はありません。「戻す」で前のペアを消す直前に戻れます。</p>
-      <p>自動ヒントは10秒でボタン、20秒でペアが光り、30秒で少し浮きます。全て消すと風景帳に絵が加わります。</p>
-      <p>設定・風景・難易度別の最高記録をこのブラウザに保存します。別タブでは計時を休み、再読み込みや難易度変更で新しい山になります。</p>
+      <p>自動ヒントは10秒でボタン、20秒でペアが黄色になり、30秒で少し浮きます。全て消すと風景帳に絵が加わります。</p>
+      <p>右上の「文字 大」で案内やボタンの文字を大きくできます。設定・風景・難易度別の最高記録をこのブラウザに保存します。別タブでは計時を休み、再読み込みや難易度変更で新しい山になります。</p>
     </details>
+    <a class="back-link" href="../">‹ ミニゲーム集</a>
   </main>
 
   <dialog id="gallery" aria-label="風景帳">
@@ -103,6 +103,6 @@
     </section>
   </div>
 
-  <script src="game.js?v=15"></script>
+  <script src="game.js?v=16"></script>
 </body>
 </html>

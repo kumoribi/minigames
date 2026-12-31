@@ -13,6 +13,11 @@ with sync_playwright() as engine:
         Math.random=()=> ((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);""")
     page.goto(Path(__file__).with_name("index.html").resolve().as_uri())
     js = page.evaluate
+    assert js("new Set(F.map(picture)).size === 18")
+    assert js("F.slice(7,10).every(f => picture(f).includes('萬') && !picture(f).includes('万'))")
+    page.click("#type-size")
+    page.reload()
+    assert js("document.documentElement.classList.contains('large')")
     for width, height in [(320, 640), (390, 844), (430, 920), (844, 390), (1280, 840)]:
         page.set_viewport_size({"width": width, "height": height})
         for level, count in [("hard", 108), ("normal", 72), ("easy", 36)]:
@@ -20,8 +25,15 @@ with sync_playwright() as engine:
             assert page.locator(".tile").count() == count
             assert js("document.documentElement.scrollWidth <= innerWidth")
             assert js("availablePairs()>0 && !locked")
+            assert js("Array.from(document.querySelectorAll('.free')).every(b=>b.querySelector('svg'))")
+            assert not page.locator(".blocked svg").count()
+            assert js("Array.from(document.querySelectorAll('.actions button')).every(b=>b.offsetHeight>=44)")
+            page.click("#type-size")
+            assert js("document.documentElement.scrollWidth <= innerWidth")
+            page.click("#type-size")
         page.click("#album")
         page.click("#gallery form button")
+    page.click("#type-size")
     page.wait_for_timeout(100)
     for delay, selector, n in [(10, "#hint.guide", 1), (20, ".tile.hint", 2), (30, ".lift", 2)]:
         js(f"idleSince=Date.now()-{delay*1000};idle()")
@@ -35,9 +47,12 @@ with sync_playwright() as engine:
     page.click("#hint")
     ids = js("Array.from(board.querySelectorAll('.hint'),t=>t.dataset.id)")
     page.click(f'[data-id="{ids[0]}"]')
+    assert js("$('#sample').innerHTML === $('.selected .face svg').outerHTML")
+    assert page.locator('.selection-mark').inner_text() == '✓'
     page.wait_for_selector(f'.hint[data-id="{ids[1]}"]')
     page.click(f'[data-id="{ids[1]}"]')
     page.wait_for_function("!locked")
+    assert js("$('#sample').hidden")
     assert js("score===300 && activeTiles().length===34")
     page.click("#shuffle")
     page.click("#undo")

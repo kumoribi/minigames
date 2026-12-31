@@ -14,7 +14,7 @@ const CFG = {
   hard: { cols: 8, rows: 6, mountains: [[16, 16, 16, 16], [14, 14, 12, 12, 12], [12, 12, 10, 10, 10, 10]], mult: 2 },
 };
 const MAX_EFFECTS = 64;
-const THEMES = ['jade', 'night', 'plum'];
+
 
 const board = document.querySelector('#board');
 const effectLayer = document.querySelector('#effect-layer');
@@ -240,13 +240,36 @@ function assign(list, faces = F) {
   return true;
 }
 
-function family(face) {
-  const code = face.codePointAt(0);
-  if (face === '🀄') return 'dragon';
-  if (code >= 0x1f007 && code <= 0x1f00f) return 'man';
-  if (code >= 0x1f010 && code <= 0x1f018) return 'bamboo';
-  if (code >= 0x1f019 && code <= 0x1f021) return 'dot';
-  return 'honor';
+// Draw the face itself so a platform emoji font cannot add a second tiny tile.
+const labels = ['中','發','白','東','南','西','北','1萬','2萬','3萬','竹の1','竹の2','竹の3','丸の1','丸の2','丸の3','梅','菊'];
+function faceLabel(face) { return labels[F.indexOf(face)]; }
+
+function picture(face) {
+  const i = F.indexOf(face);
+  const ink = ['#ab1022','#006042','#123667','#101f36'];
+  let color = ink[Math.min(i,3)];
+  let art;
+  const glyph = (value,y,size) => `<text x="32" y="${y}" font-size="${size}" text-anchor="middle" stroke="currentColor" stroke-width="1.2">${value}</text>`;
+  if (i < 7) {
+    art = glyph(labels[i],56,53);
+  } else if (i < 16) {
+    const suit = Math.floor((i-7)/3);
+    color = ink[suit];
+    art = glyph(1+(i-7)%3,suit === 0 ? 44 : 48, suit === 0 ? 52 : 56);
+    art += [
+      '<text x="32" y="73" font-size="29" font-weight="700" text-anchor="middle">萬</text>',
+      '<path d="M16 55h8v7h-8zM16 64h8v9h-8zM28 51h8v11h-8zM28 64h8v9h-8zM40 55h8v7h-8zM40 64h8v9h-8z"/>',
+      '<circle cx="32" cy="63" r="11"/><circle cx="32" cy="63" r="5" fill="white"/><circle cx="32" cy="63" r="2.6" fill="#ae1228"/>'
+    ][suit];
+  } else {
+    const plum = i === 16;
+    color = plum ? '#9b134e' : '#45268c';
+    const petals = plum ? 5 : 12;
+    art = Array.from({length:petals}, (_,n) =>
+      `<ellipse cx="32" cy="20" rx="${plum ? 12 : 4}" ry="14" transform="rotate(${360*n/petals} 32 38)"/>`).join('')
+      + '<circle cx="32" cy="38" r="9" fill="#ffca3e" stroke="white" stroke-width="3"/>';
+  }
+  return `<svg viewBox="0 0 64 76" fill="currentColor" style="color:${color}" aria-hidden="true">${art}</svg>`;
 }
 
 function activeTiles() {
@@ -351,13 +374,14 @@ function newGame() {
   confetti.replaceChildren();
   const boardNumber = Math.floor(100000 + Math.random() * 900000);
   document.querySelector('#board-id').textContent = `山 #${boardNumber}`;
-  board.dataset.theme = THEMES[boardNumber % THEMES.length];
+
   board.classList.remove('endgame', 'shuffling');
-  setMessage('表向きの牌を1枚選んでください');
+  setMessage('同じ絵を2枚選ぼう');
   render();
 }
 
 function render() {
+  const focused = document.activeElement?.dataset.id;
   board.querySelectorAll('.tile').forEach(element => element.remove());
   const cols = Number(board.dataset.cols);
   const rows = Number(board.dataset.rows);
@@ -389,15 +413,22 @@ function render() {
     button.style.setProperty('--shuffle-order', Math.floor(Math.random() * 8));
     if (reveal) button.style.setProperty('--reveal-delay', `${Math.min(revealIndex++, 8) * 38}ms`);
     button.setAttribute('aria-pressed', String(selected === tile.id));
-    button.setAttribute('aria-label', available ? `取得可能な${tile.face}${tile.face === treasure ? '、宝牌で得点3倍' : ''}` : `取得不可の裏向き牌、${tile.z + 1}層目`);
+    button.setAttribute('aria-label', available ? `取得可能な${faceLabel(tile.face)}${tile.face === treasure ? '、宝牌で得点3倍' : ''}` : `取得不可の裏向き牌、${tile.z + 1}層目`);
     button.innerHTML = available
-      ? `<span class="face ${family(tile.face)}">${tile.face}${selected === tile.id ? '<i class="selection-mark" aria-hidden="true">1</i>' : ''}</span>`
-      : '<span class="face back" aria-hidden="true">◆</span>';
+      ? `<span class="face" aria-hidden="true">${picture(tile.face)}${selected === tile.id ? '<i class="selection-mark">✓</i>' : ''}</span>`
+      : '<span class="face back" aria-hidden="true"></span>';
     button.onclick = () => choose(tile, button);
     board.append(button);
     if (reveal) revealedElements.push(button);
   });
 
+  const sample = $('#sample');
+  sample.hidden = selected === null;
+  sample.innerHTML = selected === null ? '' : picture(tiles[selected].face);
+  if (focused !== undefined) {
+    const next = board.querySelector('[data-id="' + focused + '"]') || board.querySelector('.free');
+    next?.focus({preventScroll:true});
+  }
   updateHUD();
   if (revealedElements.length && started) {
     revealedElements.slice(0, 8).forEach((element, index) => {
@@ -417,7 +448,7 @@ function updateHUD() {
   board.classList.toggle('stuck', stuck);
   $('#shuffle').classList.toggle('guide', stuck);
   if (stuck) setMessage('取れるペアがありません。「シャッフル」で続けよう', 'notice');
-  $('#view').style.opacity = remaining ? .22 + .59 * (1 - remaining / totalTiles) : 1;
+  $('#view').style.opacity = remaining ? .05 + .13 * (1 - remaining / totalTiles) : 1;
   document.querySelector('#score').textContent = score.toLocaleString('ja-JP');
   document.querySelector('#progress-bar').style.width = `${totalTiles ? (totalTiles - remaining) / totalTiles * 100 : 0}%`;
   document.querySelector('#undo').disabled = !history.length || locked;
@@ -443,7 +474,7 @@ function choose(tile, element) {
   if (locked) return;
   if (!free(tile)) {
     element.classList.add('invalid');
-    setMessage('この牌は上か左右をふさがれています', 'notice');
+    setMessage('上か左右に牌があり、まだ取れません', 'notice');
     playSound('invalid');
     setTimeout(() => element.classList.remove('invalid'), 340);
     return;
@@ -452,7 +483,7 @@ function choose(tile, element) {
   start();
   if (selected === null) {
     selected = tile.id;
-    setMessage('1枚目を選択中。同じ図柄を選んでください');
+    setMessage('「' + faceLabel(tile.face) + '」をもう1枚');
     playSound('select');
     render();
     return;
@@ -469,7 +500,7 @@ function choose(tile, element) {
 
   if (first.face !== tile.face) {
     selected = tile.id;
-    setMessage('図柄が違います。この牌を1枚目にしました', 'notice');
+    setMessage('今度は「' + faceLabel(tile.face) + '」をもう1枚', 'notice');
     playSound('mismatch');
     render();
     const fresh = board.querySelector(`[data-id="${tile.id}"]`);
@@ -608,9 +639,9 @@ function hint(automatic = false) {
   board.querySelectorAll('.hint').forEach(b => b.classList.remove('hint','lift'));
   for (const tile of [first, pair]) board.querySelector('[data-id="' + tile.id + '"]').classList.add('hint');
   usedHint = true;
-  if (automatic && first !== chosen && chosen) setMessage('光っている2枚を順番に選べます');
+  if (automatic && first !== chosen && chosen) setMessage('黄色の2枚を順番に選べます');
   if (!automatic) {
-    setMessage('光っている2枚を選んでください', 'success');
+    setMessage(first === chosen ? '黄色の牌をもう1枚選ぼう' : '黄色の2枚を選んでください', 'success');
     playSound('reveal');
   }
 }
@@ -738,6 +769,18 @@ soundButton.onclick = () => {
   writeSetting('mahjong-feedback', feedbackOn ? 'on' : 'off');
   updateSoundButton();
   if (feedbackOn) playSound('select');
+};
+
+function setLarge(value) {
+  document.documentElement.classList.toggle('large', value);
+  $('#type-size').setAttribute('aria-pressed', String(value));
+  $('#type-size').textContent = value ? '文字 標準' : '文字 大';
+}
+setLarge(readSetting('mahjong-large') === 'on');
+$('#type-size').onclick = () => {
+  const large = !document.documentElement.classList.contains('large');
+  setLarge(large);
+  writeSetting('mahjong-large', large ? 'on' : 'off');
 };
 
 document.querySelector('#hint').onclick = () => hint();
