@@ -94,6 +94,12 @@ h1 { font-size:clamp(21px,6vw,32px); margin:0; letter-spacing:.02em }
   .tile { width:var(--h); height:var(--w); left:calc(100% - var(--y) - var(--h)); top:var(--x) }
 }
 .prompt { min-height:0; padding:0 6px; background:none; gap:8px }
+.score-panel { text-align:center; min-width:0 }
+#total-score {
+  display:block; color:var(--gold); white-space:nowrap; font-variant-numeric:tabular-nums;
+  font-size:clamp(28px,2rem,38px); line-height:1.15; font-weight:850;
+}
+.message:empty, #records:empty { display:none }
 .message { font-size:clamp(17px,1.14rem,23px); line-height:1.25 }
 .actions { grid-template-columns:1fr .85fr 1.1fr; gap:6px; padding-inline:3px }
 .actions button { min-width:0; padding:3px; font-size:1.1rem; min-height:56px }
@@ -121,6 +127,7 @@ h1 { font-size:clamp(21px,6vw,32px); margin:0; letter-spacing:.02em }
   .game-shell { grid-template: minmax(0,1fr) auto / minmax(0,1fr) clamp(138px,15vw,210px); gap:8px }
   #board { grid-area:1/1/3/2 }
   .prompt { flex-direction:column; padding:0; align-self:center }
+  #total-score { font-size:clamp(24px,2.6vw,32px) }
   #sample { width:min(100px,26dvh); height:min(116px,30dvh); flex:none }
   .actions,.actions:has(#rescue:not([hidden])) { grid-template-columns:1fr; gap:8px }
   .actions button { min-height:clamp(46px,9dvh,84px); font-size:1.2rem }

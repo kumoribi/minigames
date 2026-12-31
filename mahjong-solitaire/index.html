@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#0b1c35">
   <meta name="description" content="積み上がった麻雀牌から同じ図柄のペアを取り除く麻雀ソリティア">
-  <link rel="stylesheet" href="style.css?v=19">
+  <link rel="stylesheet" href="style.css?v=20">
   <link rel="stylesheet" href="effects.css?v=3">
   <title>麻雀ソリティア | ミニゲーム集</title>
 </head>
@@ -34,7 +34,10 @@
     </section>
 
     <div class="prompt"><div id="sample" aria-hidden="true" hidden></div>
-      <p id="message" class="message" role="status" aria-live="polite">同じ絵を2枚選ぼう</p>
+      <div class="score-panel">
+        <strong id="total-score" role="status" aria-atomic="true">0点</strong>
+        <p id="message" class="message" role="status"></p>
+      </div>
     </div>
 
     <nav class="actions" aria-label="ゲーム操作">
@@ -115,12 +118,12 @@
       <div class="painting" id="reward"><div id="blossoms" aria-hidden="true"></div></div><p id="scene"></p>
       <small>ALL CLEAR!</small>
       <h2 id="clear-title">山を制覇！</h2>
-      <p id="result"></p><p id="praise"></p>
+      <p id="result"></p><p id="records"></p>
       <button id="again" class="primary-action" type="button">次の山へ</button>
       <button id="clear-title-button" type="button">タイトルへ</button>
     </section>
   </div>
 
-  <script src="game.js?v=19"></script>
+  <script src="game.js?v=20"></script>
 </body>
 </html>

@@ -52,7 +52,7 @@ if (!Object.hasOwn(CFG, level)) level = 'easy';
 const $ = selector => document.querySelector(selector);
 const scenes = ['桜の庭園', '紅葉の五重塔', '雪の温泉街', '夏の海', '月夜の竹林', '錦鯉の池'];
 const windows = { easy: 6000, normal: 5000, hard: 4000 };
-let scene, treasure, peak, usedHint, usedShuffle, idleSince, idleStage, round = 0;
+let scene, treasure, peak, idleSince, idleStage, round = 0;
 let progress = {};
 function readSetting(key) {
   try { return localStorage.getItem(key); } catch { return null; }
@@ -402,7 +402,6 @@ function newGame() {
   scene = progress.count % scenes.length;
   paint($('#view'), scene);
   peak = 0;
-  usedHint = usedShuffle = false;
 
   clearInterval(timer);
 
@@ -488,7 +487,14 @@ function render() {
     });
     playSound('reveal');
   }
-  return revealedElements.length;
+}
+
+function updateScore() {
+  const points = score.toLocaleString('ja-JP');
+  if ($('#total-score').textContent !== points + '点') {
+    $('#total-score').textContent = points + '点';
+    $('#score').textContent = points;
+  }
 }
 
 function updateHUD() {
@@ -500,9 +506,9 @@ function updateHUD() {
   board.classList.toggle('stuck', stuck);
   $('#hint').hidden = stuck;
   $('#rescue').hidden = !stuck;
-  if (stuck) setMessage('手詰まりです。シャッフルで続けよう', 'notice');
+  if (stuck) setMessage('手詰まりです', 'notice');
   $('#view').style.opacity = remaining ? 0 : 1;
-  document.querySelector('#score').textContent = score.toLocaleString('ja-JP');
+  updateScore();
   document.querySelector('#progress-bar').style.width = `${totalTiles ? (totalTiles - remaining) / totalTiles * 100 : 0}%`;
   document.querySelector('#undo').disabled = !history.length || locked;
   board.classList.toggle('endgame', remaining > 0 && remaining <= 12);
@@ -528,7 +534,7 @@ function choose(tile, element) {
   if (board.classList.contains("stuck")) return updateHUD();
   if (!free(tile)) {
     element.classList.add('invalid');
-    setMessage('ほかの牌にふさがれています', 'notice');
+    setMessage('ふさがれています', 'notice');
     playSound('invalid');
     setTimeout(() => element.classList.remove('invalid'), 340);
     return;
@@ -546,7 +552,7 @@ function choose(tile, element) {
   const first = tiles.find(item => item.id === selected);
   if (first.id === tile.id) {
     selected = null;
-    setMessage('選択を解除しました');
+    setMessage('');
     playSound('select');
     render();
     return;
@@ -554,7 +560,7 @@ function choose(tile, element) {
 
   if (first.face !== tile.face) {
     selected = tile.id;
-    setMessage('今度は「' + faceLabel(tile.face) + '」をもう1枚', 'notice');
+    setMessage('「' + faceLabel(tile.face) + '」をもう1枚', 'notice');
     playSound('mismatch');
     render();
     const fresh = board.querySelector(`[data-id="${tile.id}"]`);
@@ -586,19 +592,16 @@ function choose(tile, element) {
   if (gold && feedbackOn) tone(1250,.24,'sine',.022,.14);
   playSound('match', combo);
   vibrate(combo >= 3 ? [18, 32, 22] : 18);
-  const reward = gold ? '宝牌 3倍！' : combo > 1 ? combo + 'コンボ！' : '';
-  setMessage(final ? '最後のペア！' : reward || 'ペア成立！', 'success');
+  updateScore();
+  setMessage('');
   setTimeout(() => {
     if (round !== currentRound) return;
     first.active = tile.active = false;
     locked = false;
 
     resetIdle();
-    const opened = render();
-    if (final) return complete();
-    if (!availablePairs()) return;
-    const praise = opened >= 4 ? 'おみごと！' : opened === 3 ? 'すごい！' : opened === 2 ? 'いいね！' : 'ペア成立！';
-    setMessage(opened >= 2 ? praise + ' ' + opened + '枚開いた！' : reward || praise, 'success');
+    render();
+    if (final) complete();
   }, reduceMotion.matches ? 40 : 500);
 }
 
@@ -688,10 +691,9 @@ function hint(automatic = false) {
   const pair = available.find(t => t !== first && t.face === first.face);
   board.querySelectorAll('.hint').forEach(b => b.classList.remove('hint','lift'));
   for (const tile of [first, pair]) board.querySelector('[data-id="' + tile.id + '"]').classList.add('hint');
-  usedHint = true;
-  if (automatic && first !== chosen && chosen) setMessage('黄色の2枚を順番に選べます');
+  if (automatic && first !== chosen && chosen) setMessage('黄色の2枚を選択');
   if (!automatic) {
-    setMessage(first === chosen ? '黄色の牌をもう1枚選ぼう' : '黄色の2枚を選んでください', 'success');
+    setMessage(first === chosen ? '黄色をもう1枚' : '黄色の2枚を選択', 'success');
     playSound('reveal');
   }
 }
@@ -707,7 +709,7 @@ function undo() {
   combo = previous.combo;
   lastMatch = previous.lastMatch;
   selected = null;
-  setMessage('直前のペアを戻しました');
+  setMessage('');
   playSound('undo');
   render();
 }
@@ -736,7 +738,6 @@ function reshuffle() {
     }
   }
   resetGlow();
-  usedShuffle = true;
   lastMatch = 0;
   selected = null;
   combo = 0;
@@ -746,7 +747,7 @@ function reshuffle() {
   void board.offsetWidth;
   board.classList.add('shuffling');
   setTimeout(() => board.classList.remove('shuffling'), 650);
-  setMessage(placed ? '図柄を並べ替えました' : '取りやすい形に積み直しました');
+  setMessage(placed ? '図柄を並べ替えました' : '積み直しました');
   playSound('shuffle');
 }
 
@@ -793,20 +794,17 @@ function showerPetals() {
 function complete() {
 
   const best = progress[level];
-  const praise = [];
-  if (!progress.count) praise.push('初めての山を制覇！');
-  if (!usedHint) praise.push('ヒントなし！ すばらしい観察力');
-  if (!usedShuffle) praise.push('シャッフルなし！ おみごとな手順');
-  if (best && peak > best.peak) praise.push('最大コンボ更新！');
-  if (best && seconds < best.time) praise.push('最短時間を更新！');
-  if (best && score > best.score) praise.push('最高得点を更新！');
+  const records = [];
+  if (best && peak > best.peak) records.push('最大コンボ更新！');
+  if (best && seconds < best.time) records.push('最短時間を更新！');
+  if (best && score > best.score) records.push('最高得点を更新！');
   progress[level] = {score: Math.max(score, best?.score || 0), time: Math.min(seconds, best?.time ?? Infinity), peak: Math.max(peak, best?.peak || 0)};
   paint($('#reward'), scene);
   $('#scene').textContent = scenes[scene] + (progress.count < 6 ? ' を風景帳に追加' : '');
   progress.count++;
   albumCount();
-  if (!writeSetting('mahjong-album', JSON.stringify(progress))) praise.push('保存できないため、今回だけ表示します');
-  $('#praise').textContent = praise.join('　') || 'おみごと！ 全部そろいました';
+  if (!writeSetting('mahjong-album', JSON.stringify(progress))) records.push('保存できないため、今回だけ表示します');
+  $('#records').textContent = records.join('　');
 
   clearInterval(timer);
 
@@ -814,7 +812,6 @@ function complete() {
   playSound('clear');
   vibrate([28, 45, 28]);
   document.querySelector('#result').textContent = `${Math.floor(seconds / 60)}分${seconds % 60}秒・${score.toLocaleString('ja-JP')}点`;
-  setMessage('すべての牌を取り除きました！', 'success');
   setTimeout(() => {
     gameScreen.inert = true;
     clearDialog.hidden = false;

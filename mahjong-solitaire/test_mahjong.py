@@ -35,6 +35,7 @@ with sync_playwright() as engine:
             assert js("Array.from(levelButtons).every(b=>b.offsetHeight>=44 && b.scrollWidth<=b.clientWidth)")
             page.click(f'[data-level="{level}"]')
             assert js("titleScreen.hidden && !started && seconds===0")
+            assert page.locator("#total-score").inner_text() == "0点"
             assert page.locator(".tile").count() == count
             assert js("document.documentElement.scrollWidth <= innerWidth")
             assert js("availablePairs()>0 && !locked")
@@ -76,6 +77,8 @@ with sync_playwright() as engine:
     page.wait_for_function("!locked")
     assert js("$('#sample').hidden")
     assert js("score===300 && activeTiles().length===34")
+    assert js("$('#total-score').textContent === '300点' && !msg.textContent")
+    assert js("$('#score').textContent === '300'")
     page.click("#menu-open")
     before = js("seconds")
     page.wait_for_timeout(1100)
@@ -85,6 +88,7 @@ with sync_playwright() as engine:
     menu_action("#shuffle")
     page.click("#undo")
     assert js("score===0 && activeTiles().length===36 && peak===0")
+    assert page.locator("#total-score").inner_text() == "0点"
     menu_action("#to-title")
     assert js("paused() && !restartDialog.hidden")
     page.keyboard.press("Escape")
@@ -122,6 +126,7 @@ with sync_playwright() as engine:
         }""")
         page.wait_for_selector("#again", timeout=2500)
         assert js("activeTiles().length===0 && progress.count") == index+1
+        assert js("$('#total-score').textContent === score.toLocaleString('ja-JP')+'点' && $('#result').textContent.endsWith($('#total-score').textContent)")
         if index % 2:
             page.click("#clear-title-button")
             assert js("!titleScreen.hidden && !started && !locked")
@@ -162,6 +167,18 @@ with sync_playwright() as engine:
         page.wait_for_function("reduceMotion.matches")
         js("showMatchEffects([...board.querySelectorAll('.free')].slice(0,2),5,true);showerPetals()")
         assert js("!confetti.childElementCount && !$('#blossoms').childElementCount && !effectLayer.childElementCount && !board.dataset.glow")
+    # The score, selected tile and hint must fit even with large text.
+    js("document.documentElement.classList.add('large');score=400000;selected=Number($('.free').dataset.id);render();setMessage('黄色の2枚を選択')")
+    for width, height in [(320, 640), (390, 844), (568, 320), (844, 390), (1280, 840)]:
+        page.set_viewport_size({"width": width, "height": height})
+        assert page.locator("#total-score").inner_text() == "400,000点"
+        assert js("""() => {
+            const rect = s => $(s).getBoundingClientRect();
+            const t = rect('#total-score'), sample = rect('#sample'), b = rect('#board');
+            return t.right <= innerWidth && rect('#message').bottom <= rect('.actions').top &&
+                (innerWidth > innerHeight ? t.left >= b.right && t.top >= sample.bottom
+                                         : t.top >= b.bottom && t.left >= sample.right);
+        }"""), width
     assert not errors, errors
     browser.close()
     print("PASS")
