@@ -485,11 +485,29 @@ function selectDeal(list) {
 function dealMountain() {
   let best;
   do {
-    tiles = positions().map((position, id) => ({...position, id, active:true, revealed:false}));
+    tiles = positions().map((position, id) => ({...position, id, active:true}));
     best = selectDeal(tiles);
   } while (!best);
   for (const t of tiles) t.face = F[best.faces[t.id]];
+  setFaceUpTiles(tiles);
   return best.route;
+}
+
+// Draw once per deal or shuffle. A legal move is always visible, even if
+// a partially cleared stack already has more than half its upper tiles free.
+function setFaceUpTiles(remaining) {
+  const hidden = [];
+  let upper = 0, visible = 0;
+  for (const tile of remaining) {
+    tile.wasFree = free(tile, remaining);
+    tile.faceUp = tile.z === 0 || tile.wasFree;
+    if (!tile.z) continue;
+    upper++;
+    if (tile.faceUp) visible++;
+    else hidden.push(tile);
+  }
+  const extra = Math.max(0, Math.ceil(upper / 2) - visible);
+  for (const tile of shuffle(hidden).slice(0, extra)) tile.faceUp = true;
 }
 
 function newGame() {
@@ -550,13 +568,16 @@ function render() {
 
   activeTiles().forEach(tile => {
     const available = free(tile);
-    const reveal = available && !tile.revealed;
-    if (available) tile.revealed = true;
+    const opened = available && !tile.wasFree;
+    const reveal = available && !tile.faceUp;
+    tile.wasFree = available;
+    if (available) tile.faceUp = true;
     const button = document.createElement('button');
     button.type = 'button';
     button.dataset.id = tile.id;
     button.dataset.layer = tile.z;
     button.className = `tile ${available ? 'free' : 'blocked'}${selected === tile.id ? ' selected' : ''}${reveal ? ' reveal' : ''}`;
+    if (!available && tile.faceUp) button.classList.add('preview-face');
     if (available && tile.face === treasure) button.classList.add('gold');
     button.style.setProperty('--x', (1 + tile.x2 * tileWidth / 2) + '%');
     button.style.setProperty('--y', (1 + tile.y2 * tileHeight / 2) + '%');
@@ -567,13 +588,16 @@ function render() {
     button.style.setProperty('--shuffle-order', Math.floor(Math.random() * 8));
     if (reveal) button.style.setProperty('--reveal-delay', `${Math.min(revealIndex++, 8) * 38}ms`);
     button.setAttribute('aria-pressed', String(selected === tile.id));
-    button.setAttribute('aria-label', available ? `取得可能な${faceLabel(tile.face)}${tile.face === treasure ? '、宝牌で得点3倍' : ''}` : `取得不可の裏向き牌、${tile.z + 1}層目`);
-    button.innerHTML = available
+    const description = tile.faceUp ? faceLabel(tile.face) : '裏向き牌';
+    button.setAttribute('aria-label', available
+      ? `取得可能な${description}${tile.face === treasure ? '、宝牌で得点3倍' : ''}`
+      : `取得不可の${description}、${tile.z + 1}層目`);
+    button.innerHTML = tile.faceUp
       ? `<span class="face" aria-hidden="true">${picture(tile.face)}${selected === tile.id ? '<i class="selection-mark">✓</i>' : ''}</span>`
       : '<span class="face back" aria-hidden="true"></span>';
     button.onclick = () => choose(tile, button);
     board.append(button);
-    if (reveal) revealedElements.push(button);
+    if (opened) revealedElements.push(button);
   });
 
   const sample = $('#sample');
@@ -850,7 +874,7 @@ function reshuffle() {
   }
   useAid(100);
   selected = null;
-  remaining.forEach(tile => { tile.revealed = free(tile); });
+  setFaceUpTiles(remaining);
   render();
   board.classList.remove('shuffling');
   void board.offsetWidth;

@@ -38,6 +38,11 @@ h1 { font-size:clamp(21px,6vw,32px); margin:0; letter-spacing:.02em }
 .tile { position:absolute; z-index:var(--z); background:none; padding:1px; border:0; border-radius:0; min-height:0; container-type:size; perspective:300px; -webkit-tap-highlight-color:transparent }
 .face { display:grid; place-items:center; position:relative; width:100%; height:100%; border-radius:clamp(5px,13cqw,13px); background:linear-gradient(white,#fffdf5); color:#09233b; box-shadow:0 2px #cccfcc,0 4px #518e96,0 5px 6px #0009; overflow:hidden; pointer-events:none }
 .tile:not([data-layer="0"]) .face { box-shadow:0 2px #cccfcc,0 4px #518e96,0 6px 7px #000a,0 0 0 1px #122947 }
+.tile.preview-face .face {
+  background:#a9bfd3; border:clamp(3px,5cqw,6px) solid #43627e;
+  border-radius:clamp(4px,8cqw,9px); box-shadow:0 3px #132f49;
+}
+.tile.preview-face svg { filter:saturate(.55) }
 .face.back { background:#284666; border:1px solid #6788ab; box-shadow:0 3px #122f51 }
 .face.back::after { content:""; width:33%; aspect-ratio:1; border:2px solid #476888; border-radius:20%; transform:rotate(45deg) }
 .face svg,#sample svg { width:98%; height:96%; position:absolute; inset:2% 1%; font-family:Arial,"Hiragino Sans","Yu Gothic","Noto Sans CJK JP",sans-serif; font-weight:900 }

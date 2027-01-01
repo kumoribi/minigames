@@ -39,6 +39,9 @@ with sync_playwright() as engine:
             const copies=F.map(face=>tiles.filter(t=>t.face===face).length);
             check(level==='easy' ? copies.filter(n=>n===4).length===6 && copies.filter(n=>n===2).length===6
                                   : copies.every(n=>n===(level==='normal'?4:6)), 'face counts');
+            const upper=tiles.filter(t=>t.z>0);
+            check(tiles.every(t=>t.faceUp || (t.z>0 && !free(t))),'hidden base or move');
+            check(upper.filter(t=>t.faceUp).length===upper.length/2,'upper quota');
             const choices=availablePairs();
             check(choices>=2,'opening');
             opening+=choices;
@@ -109,7 +112,15 @@ with sync_playwright() as engine:
                 return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2).closest('.tile')===button;
             })""")
             assert js("Array.from(document.querySelectorAll('.free')).every(b=>b.querySelector('svg'))")
-            assert not page.locator(".blocked svg").count()
+            assert page.locator('.tile[data-layer="0"] svg').count() == {"easy":20,"normal":36,"hard":44}[level]
+            assert page.locator('.tile:not([data-layer="0"]) svg').count() == {"easy":8,"normal":18,"hard":32}[level]
+            assert not page.locator(".back svg").count()
+            assert js("""[...board.querySelectorAll('.blocked')].every(b=>{
+                const t=tiles[Number(b.dataset.id)];
+                return t.faceUp ? b.matches('.preview-face') && !!b.querySelector('svg') &&
+                    b.getAttribute('aria-label').includes(faceLabel(t.face))
+                    : !!b.querySelector('.back') && b.getAttribute('aria-label').includes('裏向き牌');
+            })""")
             assert js("Array.from(document.querySelectorAll('.actions button:not([hidden])')).every(b=>b.offsetHeight>=44)")
             assert js("document.documentElement.scrollHeight <= innerHeight + 1")
             assert page.locator(".actions button:visible").count() == 3
@@ -129,13 +140,18 @@ with sync_playwright() as engine:
     page.wait_for_timeout(100)
     assert not page.locator("#auto").count()
     assert not page.locator(".hint").count()
-    js("$('.blocked').click()")
+    original_faces = js("tiles.map(t=>t.faceUp)")
+    for selector in ('.preview-face', '.blocked:not(.preview-face)'):
+        js("selector=>$(selector).click()",selector)
+        assert js("selected===null && activeTiles().length===36 && !started && !score")
+    assert js("tiles.map(t=>t.faceUp)") == original_faces
     assert js("!started && !score")
     js("hint(); treasure=tiles[Number($('.hint').dataset.id)].face;render()")
     page.click("#hint")
     ids = js("Array.from(board.querySelectorAll('.hint'),t=>t.dataset.id)")
     page.click(f'[data-id="{ids[0]}"]')
     assert js("$('#sample').innerHTML === $('.selected .face svg').outerHTML")
+    assert js("tiles.map(t=>t.faceUp)") == original_faces
     assert page.locator('.selection-mark').inner_text() == '✓'
     page.wait_for_selector(f'.hint[data-id="{ids[1]}"]')
     page.click(f'[data-id="{ids[1]}"]')
@@ -173,8 +189,14 @@ with sync_playwright() as engine:
     assert js("score===250 && combo===0")
     menu_action("#shuffle")
     assert js("score===150 && combo===0")
+    assert js("""()=>{
+        const upper=activeTiles().filter(t=>t.z);
+        return activeTiles().every(t=>t.faceUp || (t.z && !free(t))) &&
+          upper.filter(t=>t.faceUp).length===Math.max(Math.ceil(upper.length/2),upper.filter(t=>free(t)).length);
+    }""")
     page.click("#undo")
     assert js("score===0 && activeTiles().length===36 && peak===0")
+    assert js("tiles.map(t=>t.faceUp)") == original_faces
     assert page.locator("#total-score").inner_text() == "0点"
     menu_action("#to-title")
     assert js("paused() && !restartDialog.hidden")
@@ -205,6 +227,7 @@ with sync_playwright() as engine:
         js("""async () => {
           for(let i=0; i<65 && activeTiles().length; i++) {
             if (!availablePairs()) reshuffle();
+            if (activeTiles().some(t=>free(t) && !t.faceUp)) throw Error('hidden legal move');
             hint();
             const pair=[...board.querySelectorAll('.hint')];
             if(pair.length!==2) throw Error('hint');
