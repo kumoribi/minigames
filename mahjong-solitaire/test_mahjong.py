@@ -368,14 +368,24 @@ with sync_playwright() as engine:
         page.set_viewport_size({"width":width, "height":height})
         page.emulate_media(reduced_motion=motion)
         page.wait_for_function(f"reduceMotion.matches === {str(motion=='reduce').lower()}")
-        for place,award in [(1,'gold'),(2,'silver'),(3,'bronze'),(4,'none'),(11,'none')]:
+        for place,award in [(1,'gold'),(2,'silver'),(3,'bronze'),(4,'none'),(10,'none'),(11,'none')]:
             js("""place => {
               newGame(); score=20000;
               progress[level]={score:30000,time:30,peak:9,top:[
-                ...Array.from({length:place-1},()=>({score:30000})),{score}]};
+                ...Array.from({length:place-1},()=>({score:30000})),{score}].slice(0,10)};
               tiles=[];complete();
             }""",place)
             page.wait_for_function('!clearDialog.hidden')
+            if motion=='reduce':
+                assert not page.is_visible('#rank-climb')
+            else:
+                page.wait_for_selector('#dialog.landed')
+                assert page.locator('.current-score span').first.inner_text()==(f'{place}位' if place<=10 else '圏外')
+                assert page.locator('.current-score strong').inner_text()=='20,000点'
+                assert js("$('.current-score').scrollWidth <= $('.current-score').clientWidth")
+                if place<=10:
+                    assert js("climb.lastElementChild.previousElementSibling.firstChild.textContent")==f'{place}位'
+                page.wait_for_function("climb.hidden")
             assert js("clearDialog.dataset.award") == award
             assert page.is_visible('#finish-rank svg') == (place<=3)
             assert page.is_visible('#finish-rank') == (place<=10)
@@ -390,6 +400,25 @@ with sync_playwright() as engine:
                 assert js("$('#blossoms').childElementCount + confetti.childElementCount + effectLayer.childElementCount <= 64")
             page.click('#again')
             assert js("!$('#blossoms').childElementCount && !confetti.childElementCount")
+    # A duplicate completion or a skip cannot save twice or replay a celebration.
+    page.emulate_media(reduced_motion='no-preference')
+    page.wait_for_function('!reduceMotion.matches')
+    page.set_viewport_size({"width":390,"height":844})
+    js("""newGame();progress[level]={score:10000,peak:5,time:15,
+        top:Array.from({length:10},(_,i)=>({score:10000-i*1000}))};
+        score=8500;tiles=[];complete();complete()""")
+    page.wait_for_selector('#rank-climb')
+    start_y=page.locator('.current-score').bounding_box()['y']
+    page.wait_for_selector('#dialog.landed')
+    assert page.locator('.current-score').bounding_box()['y'] < start_y
+    assert js("$('#finish-rank span').textContent==='ランキング 3位' && JSON.parse(readSetting('mahjong-album'))[level].top.filter(r=>r.score===8500).length===1")
+    page.click('#again')
+    js("score=11000;tiles=[];complete()")
+    page.wait_for_selector('#rank-climb')
+    page.click('#clear-title-button')
+    page.wait_for_timeout(3000)
+    assert js("!titleScreen.hidden && clearDialog.hidden && climb.hidden && !climb.childElementCount && !confetti.childElementCount && !$('#blossoms').childElementCount")
+    page.emulate_media(reduced_motion='reduce')
     # Force full-height and partial rebuilds on a stack with only one free tile.
     for difficulty in ['easy','normal','hard']:
         js("""d => {

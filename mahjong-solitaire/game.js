@@ -347,6 +347,7 @@ function levelName() {
 function showTitle(focusHeading = true) {
   clearInterval(timer);
   resetGlow();
+  stopClimb();
   round++;
   locked = started = false;
   selected = null;
@@ -588,6 +589,7 @@ function newGame() {
   $('.rules').open = false;
   window.scrollTo(0,0);
   resetGlow();
+  stopClimb();
   round++;
   clearHints();
   albumCount();
@@ -1020,11 +1022,88 @@ function showerPetals(place = 0) {
   }
 }
 
+let climbFrame = 0;
+let awardTimer = 0;
+const climb = $('#rank-climb');
+
+function stopClimb() {
+  cancelAnimationFrame(climbFrame);
+  clearTimeout(awardTimer);
+  climb.hidden = true;
+  climb.replaceChildren();
+  clearDialog.classList.remove('climbing', 'landed');
+}
+
+// Only animate a snapshot. The result is already saved, even if the player skips.
+function climbRanking(previous, place) {
+  if (!previous.length || reduceMotion.matches) {
+    showerPetals(place);
+    return;
+  }
+  clearDialog.classList.add('climbing');
+  climb.hidden = false;
+  climb.style.setProperty('--slots', Math.min(5, previous.length + 1));
+  const finalIndex = place ? place - 1 : previous.length;
+  const passes = previous.length - finalIndex;
+  const duration = passes ? 420 + passes * 125 : 0;
+  const rows = [...previous, {score}].map((entry, i) => {
+    const row = document.createElement('div');
+    const rank = document.createElement('span');
+    const points = document.createElement('strong');
+    points.textContent = entry.score.toLocaleString('ja-JP') + '点';
+    const tag = document.createElement('span');
+    if (i === previous.length) {
+      row.className = 'current-score';
+      tag.textContent = '今回';
+    }
+    row.append(rank, tag, points);
+    climb.append(row);
+    return {row, rank, oldPlace:rankOf(previous, entry.score), lower:entry.score < score};
+  });
+  const current = rows.pop();
+  const start = performance.now() + 180;
+  const firstOffset = Math.max(0, previous.length - 4);
+  const lastOffset = passes <= 2 ? firstOffset : Math.max(0, finalIndex - 2);
+  function draw(now) {
+    const t = !duration || reduceMotion.matches ? 1 : Math.min(1, Math.max(0, (now-start)/duration));
+    const progress = t*t*(3-2*t);
+    const position = previous.length - passes * progress;
+    const offset = firstOffset + (lastOffset-firstOffset) * progress;
+    const move = (row, index) => {
+      row.style.transform = 'translateY(' + ((index-offset)*100) + '%)';
+    };
+    rows.forEach(({row,rank,oldPlace,lower}, i) => {
+      // Move each overtaken row down exactly one slot.
+      const shift = Math.max(0, Math.min(1, i+1-position));
+      move(row, i+shift);
+      const number = oldPlace + (shift >= .5 && lower ? 1 : 0);
+      const label = number <= 10 ? number + '位' : '圏外';
+      if (rank.textContent !== label) rank.textContent = label;
+      row.style.opacity = Math.abs(1-2*shift);
+    });
+    move(current.row, position);
+    const number = Math.round(position)+1;
+    const label = number <= 10 ? number + '位' : '圏外';
+    if (current.rank.textContent !== label) current.rank.textContent = label;
+    if (t < 1) {
+      climbFrame = requestAnimationFrame(draw);
+      return;
+    }
+    clearDialog.classList.add('landed');
+    awardTimer = setTimeout(() => {
+      stopClimb();
+      showerPetals(place);
+    }, reduceMotion.matches ? 0 : 900);
+  }
+  draw(performance.now());
+}
+
 let completedRound = -1;
 function complete() {
   if (completedRound === round) return;
   completedRound = round;
-  const top = [{score, date:rankDate.format(new Date())}, ...scoresFor(level)]
+  const previous = scoresFor(level);
+  const top = [{score, date:rankDate.format(new Date())}, ...previous]
     .sort((a, b) => b.score - a.score).slice(0, 10);
   const place = rankOf(top, score);
   $('#finish-rank').hidden = !place;
@@ -1039,7 +1118,7 @@ function complete() {
   if (best && score > best.score) records.push('最高得点を更新！');
   progress[level] = {top, score: Math.max(score, best?.score || 0), time: Math.min(seconds, best?.time ?? Infinity), peak: Math.max(peak, best?.peak || 0)};
   paint($('#reward'), scene);
-  $('#scene').textContent = scenes[scene] + (progress.count < 6 ? ' を風景帳に追加' : '');
+  $('#scene-name').textContent = scenes[scene] + (progress.count < 6 ? ' を風景帳に追加' : '');
   progress.count++;
   albumCount();
   if (!writeSetting('mahjong-album', JSON.stringify(progress))) records.push('保存できないため、今回だけ表示します');
@@ -1051,10 +1130,10 @@ function complete() {
   playSound('clear');
   vibrate([28, 45, 28]);
   document.querySelector('#result').textContent = `${Math.floor(seconds / 60)}分${seconds % 60}秒・${score.toLocaleString('ja-JP')}点`;
-  setTimeout(() => {
+  awardTimer = setTimeout(() => {
     gameScreen.inert = true;
     clearDialog.hidden = false;
-    showerPetals(place);
+    climbRanking(previous, place);
     clearDialog.querySelector('section').scrollTop = 0;
     $('#again').focus({preventScroll:true});
   }, reduceMotion.matches ? 40 : 620);

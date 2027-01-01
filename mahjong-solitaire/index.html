@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0b1c35">
   <meta name="description" content="積み上がった麻雀牌から同じ図柄のペアを取り除く麻雀ソリティア">
   <link rel="stylesheet" href="style.css?v=23">
-  <link rel="stylesheet" href="effects.css?v=4">
+  <link rel="stylesheet" href="effects.css?v=5">
   <title>麻雀ソリティア | ミニゲーム集</title>
 </head>
 <body>
@@ -137,7 +137,10 @@
   <div id="dialog" class="modal clear-modal" hidden>
     <div id="confetti" aria-hidden="true"></div>
     <section role="dialog" aria-modal="true" aria-labelledby="clear-title">
-      <div class="painting" id="reward"><div id="blossoms" aria-hidden="true"></div></div><p id="scene"></p>
+      <div class="painting" id="reward"><div id="blossoms" aria-hidden="true"></div>
+        <div id="rank-climb" hidden aria-hidden="true"></div>
+      </div>
+      <p id="scene"><span id="scene-name"></span><span id="climb-caption">ランキング</span></p>
       <small>ALL CLEAR!</small>
       <h2 id="clear-title">山を制覇！</h2>
       <p id="result"></p><strong id="finish-rank" hidden><svg viewBox="0 0 64 64" aria-hidden="true">
@@ -161,6 +164,6 @@
     </section>
   </div>
 
-  <script src="game.js?v=28"></script>
+  <script src="game.js?v=29"></script>
 </body>
 </html>

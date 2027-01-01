@@ -229,25 +229,52 @@
 }
 
 @media (max-height:740px) {
-  #dialog.podium section { padding:10px }
-  #dialog.podium section > small { display:none }
-  #dialog.podium :is(h2,p) { margin:4px 0 }
-  #dialog.podium h2 { font-size:1.18rem }
-  #dialog.podium #reward { width:min(100%,33dvh) }
-  #dialog.podium #finish-rank { font-size:24px }
-  #dialog.podium :is(#scene,#records) { font-size:1rem; line-height:1.25 }
+  #dialog section { padding:10px }
+  #dialog section > small { display:none }
+  #dialog :is(h2,p) { margin:4px 0 }
+  #dialog h2 { font-size:1.18rem }
+  #dialog #reward { width:min(100%,33dvh) }
+  #dialog #finish-rank { font-size:24px }
+  #dialog :is(#scene,#records) { font-size:1rem; line-height:1.25 }
 }
 @media (orientation:landscape) and (max-height:740px) {
-  #dialog.podium section {
+  #dialog section {
     display:grid; width:min(96vw,800px); column-gap:14px;
     grid-template-columns:minmax(0, 2fr) minmax(0, 3fr);
     grid-template-rows:auto auto auto auto auto auto;
     align-items:center;
   }
-  #dialog.podium #reward { grid-area:1/1/6/2; width:min(100%,62dvh) }
-  #dialog.podium #scene { grid-area:6/1; font-size:clamp(16px,3vw,1rem) }
-  #dialog.podium section > :is(h2,#result,#finish-rank,#records,button) { grid-column:2 }
-  #dialog.podium button { min-height:46px }
-  #dialog.podium :is(h2,p) { margin:2px 0 }
-  #dialog.podium #records { font-size:17px }
+  #dialog #reward { grid-area:1/1/6/2; width:min(100%,62dvh) }
+  #dialog #scene { grid-area:6/1; font-size:clamp(16px,3vw,1rem) }
+  #dialog section > :is(h2,#result,#finish-rank,#records,button) { grid-column:2 }
+  #dialog button { min-height:46px }
+  #dialog :is(h2,p) { margin:2px 0 }
+  #dialog #records { font-size:17px }
 }
+
+/* Keep the score and actions stationary while the previous results scroll. */
+#dialog #scene { position:relative }
+#climb-caption { display:none }
+.climbing #scene-name { visibility:hidden }
+.climbing #climb-caption { display:block; position:absolute; inset:0 }
+.climbing:not(.landed) :is(#finish-rank,#records) { visibility:hidden }
+#rank-climb {
+  position:absolute; inset:0; overflow:hidden; pointer-events:none; container-type:size;
+  background:linear-gradient(#102e4d,#04172f); border:1px solid #6083a2; border-radius:inherit;
+  font-variant-numeric:tabular-nums;
+}
+#rank-climb > div {
+  position:absolute; inset:0 0 auto; height:calc(100% / var(--slots)); padding:0 4%;
+  display:grid; grid-template-columns:20% auto 1fr; align-items:center;
+  font-size:clamp(16px,6.5cqw,24px); font-weight:750; text-align:left;
+  border-bottom:1px solid #ffffff40; color:#e1edff; white-space:nowrap;
+}
+#rank-climb strong { text-align:right; font-size:clamp(17px,7.3cqw,28px) }
+#rank-climb .current-score {
+  z-index:1; color:#11243d; background:linear-gradient(110deg,#ffcf56,#fff1a3,#ffc64c);
+  border:2px solid #ffec98; border-radius:9px; box-shadow:0 2px 9px #0007;
+}
+#rank-climb .current-score span:nth-child(2) {
+  font-size:.86em; border:1px solid currentColor; border-radius:5px; padding:1px 3px;
+}
+.landed #rank-climb .current-score { box-shadow:0 0 14px #ffc64ca8 }
