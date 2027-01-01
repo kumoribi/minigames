@@ -1,17 +1,8 @@
 const F = ['🀄', '🀅', '🀆', '🀀', '🀁', '🀂', '🀃', '🀇', '🀈', '🀉', '🀐', '🀑', '🀒', '🀙', '🀚', '🀛', '🀢', '🀥'];
-const PEAKS = {
-  4: [[2, 1], [2, 1]],
-  6: [[2, 2], [2, 1]],
-  8: [[2, 2], [2, 1], [2, 1]],
-  10: [[2, 3], [2, 1], [2, 1]],
-  12: [[2, 3], [2, 2], [2, 1]],
-  14: [[2, 3], [2, 2], [2, 1], [2, 1]],
-  16: [[3, 2], [2, 2], [2, 1], [2, 1], [2, 1]],
-};
 const CFG = {
-  easy: { cols: 6, rows: 4, mountains: [[8, 8], [6, 6, 4]], mult: 1 },
-  normal: { cols: 8, rows: 5, mountains: [[12, 12, 12], [10, 10, 8, 8], [8, 8, 8, 6, 6]], mult: 1.5 },
-  hard: { cols: 8, rows: 6, mountains: [[16, 16, 16, 16], [14, 14, 12, 12, 12], [12, 12, 10, 10, 10, 10]], mult: 2 },
+  easy: { cols: 6, rows: 4, mult: 1 },
+  normal: { cols: 8, rows: 5, mult: 1.5 },
+  hard: { cols: 8, rows: 6, mult: 2 },
 };
 const MAX_EFFECTS = 64;
 
@@ -158,82 +149,50 @@ function shuffle(values) {
   return result;
 }
 
-function makePeak(dims, ox2, oy2, cfg) {
-  const peak = [];
-  let parent = null;
-  dims.forEach(([width, height], index) => {
-    let x2 = ox2;
-    let y2 = oy2;
-    if (parent) {
-      const candidates = [];
-      for (let x = parent.x2 - 1; x <= parent.x2 + (parent.w - width) * 2 + 1; x += 2) {
-        if (x >= 0 && x + width * 2 <= cfg.cols * 2) candidates.push(x);
-      }
-      x2 = shuffle(candidates)[0];
-      y2 = parent.y2 + 2 * Math.floor(Math.random() * (parent.h - height + 1));
-    }
-    for (let row = 0; row < height; row++) {
-      for (let col = 0; col < width; col++) peak.push({ x2: x2 + col * 2, y2: y2 + row * 2, z: index + 1 });
-    }
-    parent = { x2, y2, w: width, h: height };
-  });
-  return peak;
-}
-
-function peakSlots(peaks, cfg) {
-  const counts = peaks.length < 3 ? [peaks.length] : peaks.length < 5 ? [2, peaks.length - 2] : [3, peaks.length - 3];
-  const slots = [];
-  let at = 0;
-  counts.forEach((count, row) => {
-    for (let i = 0; i < count; i++) {
-      const peak = peaks[at++];
-      const width = peak[0][0];
-      const height = peak[0][1];
-      const centerX = (i + .5) * cfg.cols / count;
-      const centerY = (row + .5) * cfg.rows / counts.length;
-      let x2 = Math.round(centerX * 2 - width);
-      let y2 = Math.round(centerY * 2 - height);
-      if (x2 % 2 === 0) x2 += x2 < centerX * 2 - width ? 1 : -1;
-      if (y2 % 2) y2 += y2 < centerY * 2 - height ? 1 : -1;
-      x2 = Math.max(1, Math.min(cfg.cols * 2 - width * 2 - 1, x2));
-      y2 = Math.max(0, Math.min(cfg.rows * 2 - height * 2, y2));
-      slots.push({ peak, x2, y2 });
-    }
-  });
-  return slots;
-}
-
 function positions() {
-  const cfg = CFG[level];
-  const cuts = new Set([`0/0`, `${cfg.cols - 1}/0`, `0/${cfg.rows - 1}`, `${cfg.cols - 1}/${cfg.rows - 1}`]);
-  for (let attempt = 0; attempt < 120; attempt++) {
-    const base = [];
-    for (let y = 0; y < cfg.rows; y++) {
-      for (let x = 0; x < cfg.cols; x++) {
-        if (!cuts.has(`${x}/${y}`)) base.push({ x2: x * 2, y2: y * 2, z: 0 });
+  const {cols, rows} = CFG[level];
+  board.dataset.cols = cols;
+  board.dataset.rows = rows;
+  const result = [];
+  // Origins are in half tiles, dimensions in whole tiles. Reflect the entire
+  // structure together so the supports and gaps stay aligned.
+  const flipX = Math.random() < .5;
+  const flipY = Math.random() < .5;
+  function block(z, x2, y2, width, height) {
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const u = x2 + 2*x, v = y2 + 2*y;
+        result.push({x2:flipX ? 2*cols-2-u : u, y2:flipY ? 2*rows-2-v : v, z});
       }
-    }
-    const sizes = shuffle(cfg.mountains[Math.floor(Math.random() * cfg.mountains.length)]);
-    const slots = peakSlots(sizes.map(size => PEAKS[size]), cfg);
-    const result = [...base];
-    let valid = true;
-    for (const slot of slots) {
-      const peak = makePeak(slot.peak, slot.x2, slot.y2, cfg);
-      const supported = [...result, ...peak];
-      if (peak.some(tile => !supported.some(other => other !== tile && other.z === tile.z - 1 && overlap(tile, other)) || result.some(other => other.z === tile.z && overlap(tile, other)))) {
-        valid = false;
-        break;
-      }
-      result.push(...peak);
-    }
-    if (valid) {
-      board.dataset.cols = cfg.cols;
-      board.dataset.rows = cfg.rows;
-      board.dataset.mountains = sizes.length;
-      return result;
     }
   }
-  throw new Error('山を生成できませんでした');
+  block(0, 2, 0, cols-2, 1);
+  block(0, 0, 2, cols, rows-2);
+  block(0, 2, 2*rows-2, cols-2, 1);
+
+  if (level === 'easy') {
+    // Central stairs: 20 + 12 + 4.
+    block(1, 2, 1, 4, 3);
+    block(2, 3, Math.random() < .5 ? 1 : 2, 2, 2);
+  } else if (level === 'normal') {
+    // The deck spans two piers. Its ends pin the inner edges of both piers.
+    block(1, 1, 1, 3, 4);
+    block(1, 9, 1, 3, 4);
+    const deck = Math.random() < .5 ? 3 : 4;
+    block(2, 2, deck, 6, 1);
+    block(3, 3, deck, 5, 1);
+    block(4, 6, deck, 1, 1);
+  } else {
+    // Cross a broad base with a long spine and a transverse upper bar.
+    // 44 + 28 + 20 + 10 + 6. The crest pins both rows of the bar.
+    block(1, 1, 1, 7, 4);
+    const spine = Math.random() < .5 ? 3 : 4;
+    block(2, spine, 0, 4, 5);
+    const bar = Math.random() < .5 ? 3 : 5;
+    block(3, spine-1, bar, 5, 2);
+    block(4, spine, bar, 3, 2);
+  }
+  return result;
 }
 
 function overlap(a, b) {
@@ -263,7 +222,7 @@ function assign(list, faces = F) {
   shuffle(pairs).forEach((pair, index) => pair.forEach(id => {
     list.find(tile => tile.id === id).face = faces[index % faces.length];
   }));
-  return true;
+  return pairs;
 }
 
 // Draw the face itself so a platform emoji font cannot add a second tiny tile.
@@ -407,6 +366,16 @@ function showTitle(focusHeading = true) {
   window.scrollTo(0,0);
 }
 
+// Keep the opening a choice. The returned removal order is only needed for tests.
+function dealMountain() {
+  let solution;
+  do {
+    tiles = positions().map((position, id) => ({ ...position, id, active: true, face: '', revealed: false }));
+    solution = assign(tiles);
+  } while (!solution || availablePairs() < 2);
+  return solution;
+}
+
 function newGame() {
   titleScreen.hidden = true;
   gameScreen.hidden = false;
@@ -426,9 +395,7 @@ function newGame() {
 
   clearInterval(timer);
 
-  do {
-    tiles = positions().map((position, id) => ({ ...position, id, active: true, face: '', revealed: false }));
-  } while (!assign(tiles));
+  dealMountain();
   treasure = shuffle(F)[0];
   selected = null;
   history = [];

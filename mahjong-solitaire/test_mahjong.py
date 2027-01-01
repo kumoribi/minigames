@@ -13,6 +13,45 @@ with sync_playwright() as engine:
         Math.random=()=> ((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);""")
     page.goto(Path(__file__).with_name("index.html").resolve().as_uri())
     js = page.evaluate
+    # Replay one guaranteed route through 500 independent deals per difficulty.
+    for difficulty, layers in [('easy',[20,12,4]), ('normal',[36,24,6,5,1]), ('hard',[44,28,20,10,6])]:
+        stats = js("""([difficulty,layers]) => {
+          level=difficulty;
+          const {cols,rows}=CFG[level], shapes=new Set();
+          let opening=0, forced=0, moves=0;
+          for(let i=1;i<=500;i++){
+            seed=Math.imul(i,2654435761)>>>0;
+            const route=dealMountain();
+            const check=(ok,reason)=>{if(!ok) throw Error(level+' '+i+' '+reason)};
+            check(tiles.length===layers.reduce((a,b)=>a+b),'count');
+            check(layers.every((n,z)=>tiles.filter(t=>t.z===z).length===n),'layers');
+            const base=new Set(tiles.filter(t=>!t.z).map(t=>t.x2+','+t.y2));
+            for(let y=0;y<rows;y++) for(let x=0;x<cols;x++){
+              if((x && x<cols-1)||(y && y<rows-1)) check(base.has(2*x+','+2*y),'base');
+            }
+            shapes.add(tiles.map(t=>[t.x2,t.y2,t.z].join(',')).sort().join(';'));
+            check(tiles.some(t=>t.x2%2 || t.y2%2),'offset');
+            for(const t of tiles){
+              check(t.x2>=0 && t.y2>=0 && t.x2+2<=cols*2 && t.y2+2<=rows*2,'bounds');
+              check(!tiles.some(u=>u!==t && u.z===t.z && overlap(u,t)),'collision');
+              check(!t.z || tiles.some(u=>u.z===t.z-1 && overlap(u,t)),'support');
+            }
+            const choices=availablePairs();
+            check(choices>=2,'opening');
+            opening+=choices;
+            for(const [a,b] of route){
+              check(a!==b && free(tiles[a]) && free(tiles[b]) && tiles[a].face===tiles[b].face,'illegal pair');
+              if(availablePairs()===1) forced++;
+              moves++;
+              tiles[a].active=tiles[b].active=false;
+            }
+            check(activeTiles().length===0,'unfinished');
+          }
+          return [shapes.size,opening/500,forced/moves];
+        }""", [difficulty,layers])
+        print(difficulty, stats, flush=True)
+        assert stats[0] > 1 and stats[2] < .35
+    page.reload()
     assert js("new Set(F.map(picture)).size === 18")
     assert js("F.slice(7,10).every(f => picture(f).includes('萬') && !picture(f).includes('万'))")
     assert js("!titleScreen.hidden && !tiles.length && !started && seconds===0")
@@ -41,7 +80,11 @@ with sync_playwright() as engine:
             assert page.locator("#total-score").inner_text() == "0点"
             assert page.locator(".tile").count() == count
             assert js("document.documentElement.scrollWidth <= innerWidth")
-            assert js("availablePairs()>0 && !locked")
+            assert js("availablePairs()>=2 && !locked")
+            assert js("""[...board.querySelectorAll('.free')].every(button=>{
+                const r=button.getBoundingClientRect();
+                return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2).closest('.tile')===button;
+            })""")
             assert js("Array.from(document.querySelectorAll('.free')).every(b=>b.querySelector('svg'))")
             assert not page.locator(".blocked svg").count()
             assert js("Array.from(document.querySelectorAll('.actions button:not([hidden])')).every(b=>b.offsetHeight>=44)")
