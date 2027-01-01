@@ -18,7 +18,7 @@ with sync_playwright() as engine:
         stats = js("""([difficulty,layers]) => {
           level=difficulty;
           const {cols,rows}=CFG[level], shapes=new Set();
-          let opening=0, forced=0, moves=0, wins=0, covered=0, links=0;
+          let opening=0, forced=0, moves=0, wins=0, covered=0, links=0, greedyWins=0, forks=0;
           for(let i=1;i<=500;i++){
             seed=Math.imul(i,2654435761)>>>0;
             const route=dealMountain();
@@ -45,6 +45,7 @@ with sync_playwright() as engine:
             const choices=availablePairs();
             check(choices>=2,'opening');
             opening+=choices;
+            let hasFork=false;
             for(const [a,b] of route){
               check(a!==b && free(tiles[a]) && free(tiles[b]) && tiles[a].face===tiles[b].face,'illegal pair');
               const x=tiles[a], y=tiles[b];
@@ -53,11 +54,16 @@ with sync_playwright() as engine:
                 const rest=activeTiles();
                 covered+=rest.filter(t=>rest.some(u=>u.z>t.z && overlap(t,u))).length;
               }
-              if(availablePairs()===1) forced++;
+              const playable=tiles.filter(t=>free(t));
+              const matches=playable.filter(t=>t.face===x.face);
+              if(matches.length>=3 && activeTiles().length<=24 &&
+                 activeTiles().some(t=>t.face===x.face && matches.some(u=>u.z>t.z && overlap(u,t)))) hasFork=true;
+              if(availablePairs()===1 && matches.length===2) forced++;
               moves++;
               tiles[a].active=tiles[b].active=false;
             }
             check(activeTiles().length===0,'unfinished');
+            if(hasFork) forks++;
             // Evaluate fresh random moves with the live rules, independent of the selector.
             tiles.forEach(t=>t.active=true);
             while(activeTiles().length){
@@ -69,14 +75,38 @@ with sync_playwright() as engine:
               a.active=b.active=false;
             }
             if(!activeTiles().length) wins++;
+            // Recount the entire board after each candidate, independently
+            // checking the incremental gain calculation on the first deals.
+            const graph=blockers(tiles), removed=new Uint8Array(tiles.length);
+            const open=[], after=[], available=new Uint8Array(tiles.length);
+            seed=Math.imul(i,1234568)>>>0;
+            for(let step=0;step<route.length;step++){
+              openTiles(graph,removed,open);
+              for(const id of open) available[id]=1;
+              let best=-1, x, y;
+              for(const a of open) for(const b of open){
+                if(a>=b || tiles[a].face!==tiles[b].face) continue;
+                removed[a]=removed[b]=1;
+                openTiles(graph,removed,after);
+                removed[a]=removed[b]=0;
+                if(i<=20) check(gainForPair(graph,removed,available,a,b)===after.length-open.length+2,'gain');
+                const value=after.length+Math.random();
+                if(value>best){ best=value; x=a; y=b; }
+              }
+              if(best<0) break;
+              removed[x]=removed[y]=1;
+            }
+            if(removed.every(Boolean)) greedyWins++;
           }
-          return [shapes.size,opening/500,forced/moves,wins/500,covered/500,links/moves];
+          return [shapes.size,opening/500,forced/moves,wins/500,covered/500,links/moves,greedyWins/500,forks/500];
         }""", [difficulty,layers])
         print(difficulty, stats, flush=True)
         assert stats[0] > 1 and stats[2] < .35
         assert stats[4] >= {"easy":4,"normal":6,"hard":8}[difficulty]
         assert stats[5] >= {"easy":.15,"normal":.30,"hard":.4}[difficulty]
-        assert {"easy":.6,"normal":.1,"hard":.02}[difficulty] < stats[3] < {"easy":.95,"normal":.4,"hard":.22}[difficulty]
+        assert stats[3] < {"easy":.7,"normal":.22,"hard":.12}[difficulty]
+        assert stats[6] < {"easy":.8,"normal":.22,"hard":.11}[difficulty]
+        assert stats[7] > .5
     page.reload()
     assert js("new Set(F.map(picture)).size === 18")
     assert js("F.slice(7,10).every(f => picture(f).includes('萬') && !picture(f).includes('万'))")

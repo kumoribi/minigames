@@ -368,7 +368,7 @@ function showTitle(focusHeading = true) {
 
 // Precompute blockers once per shape. Trials only change which tiles remain.
 function blockers(list) {
-  return list.map(t => {
+  const graph = list.map(t => {
     const above = [], left = [], right = [];
     for (const u of list) {
       if (u.z > t.z && overlap(t, u)) above.push(u.id);
@@ -377,8 +377,12 @@ function blockers(list) {
         if (u.x2 === t.x2 + 2) right.push(u.id);
       }
     }
-    return {above, left, right};
+    return {above, left, right, holds:[]};
   });
+  graph.forEach(({above,left,right},id) => {
+    for (const blocker of [...above,...left,...right]) graph[blocker].holds.push(id);
+  });
+  return graph;
 }
 
 function openTiles(graph, removed, out) {
@@ -416,29 +420,82 @@ function planRoute(list, graph, supports, strength) {
   return route;
 }
 
-// Count independent matches along the known route, or play a uniformly
-// random legal pair at each step when the route is omitted.
-function trial(graph, faces, route) {
+// At step i, A/B and a later tile C are free, but A covers D.
+// Matching A/B leaves the solution intact. Matching B/C can strand A/D.
+// Assign whole pairs together so the face counts and the solution never change.
+function arrangeFaces(graph, route, limit) {
+  const kinds = shuffle(F.map((_, i) => i));
+  const deck = shuffle(route.map((_,i) => kinds[i % (level === 'easy' ? 12 : F.length)]));
+  const step = new Uint8Array(graph.length);
+  route.forEach(([a,b], i) => { step[a] = step[b] = i; });
+  const after = ids => ids.reduce((last,id) => Math.max(last, step[id]+1), 0);
+  const ready = graph.map(g => Math.max(after(g.above), Math.min(after(g.left), after(g.right))));
+  const used = new Set();
+  for (let j = route.length-1; j > 0 && used.size < limit; j--) {
+    for (const d of route[j]) {
+      const c = route[j].find(id => id !== d);
+      const choices = graph[d].above.map(id => step[id]).filter(i =>
+        i >= ready[c] && !used.has(deck[i]) && !used.has(deck[j]));
+      if (!choices.length) continue;
+      const i = choices[Math.floor(Math.random()*choices.length)];
+      // Move the latest duplicate, leaving any third pair as early as possible.
+      let same = deck.length-1;
+      while (same >= 0 && (same === i || deck[same] !== deck[i])) same--;
+      if (same < 0) continue;
+      [deck[j],deck[same]] = [deck[same],deck[j]];
+      used.add(deck[i]);
+      break;
+    }
+  }
+  const faces = new Uint8Array(graph.length);
+  route.forEach(([a,b],i) => { faces[a] = faces[b] = deck[i]; });
+  return {faces, linked:used.size};
+}
+
+// Only tiles directly blocked by a or b can open after that move.
+function gainForPair(graph, removed, available, a, b) {
+  removed[a] = removed[b] = 1;
+  const present = id => !removed[id];
+  let gain = 0;
+  for (const blocker of [a,b]) {
+    for (const id of graph[blocker].holds) {
+      if (removed[id] || available[id]) continue;
+      if (blocker === b && graph[a].holds.includes(id)) continue;
+      const {above,left,right} = graph[id];
+      if (!above.some(present) && (!left.some(present) || !right.some(present))) gain++;
+    }
+  }
+  removed[a] = removed[b] = 0;
+  return gain;
+}
+
+// Replay the solution, or simulate random or maximum-opening play.
+function trial(graph, faces, route, greedy = false) {
+  const available = new Uint8Array(graph.length);
   const removed = new Uint8Array(graph.length);
   const open = [], groups = Array.from({length:F.length}, () => []);
   let forced = 0, opening = 0;
   for (let step = 0; step < graph.length / 2; step++) {
     openTiles(graph, removed, open);
     for (const group of groups) group.length = 0;
-    let choices = 0, pairs = 0, a, b;
+    let choices = 0, combinations = 0, best = -1, a, b;
+    if (greedy) for (const id of open) available[id] = 1;
     for (const id of open) {
       const group = groups[faces[id]];
+      combinations += group.length;
       if (group.length % 2) choices++;
       if (!route) {
         for (const other of group) {
-          if (Math.random() * ++pairs < 1) { a = other; b = id; }
+          // Random tie-breaking never outweighs one extra opening.
+          const value = Math.random() + (greedy ? gainForPair(graph, removed, available, other, id) : 0);
+          if (value > best) { best = value; a = other; b = id; }
         }
       }
       group.push(id);
     }
     if (!choices) return null;
     if (!step) opening = choices;
-    if (choices === 1) forced++;
+    if (combinations === 1) forced++;
     if (route) [a,b] = route[step];
     removed[a] = removed[b] = 1;
   }
@@ -446,38 +503,39 @@ function trial(graph, faces, route) {
 }
 
 const difficulty = {
-  easy:   {strength:.15, target:8, late:4},
-  normal: {strength:.55, target:2, late:8},
-  hard:   {strength:.9, target:1, late:11},
+  easy:   {strength:.15, trials:4, target:2.6, randomTarget:2, late:5, links:2},
+  normal: {strength:.55, trials:4, target:.3, randomTarget:0, late:9, links:2},
+  hard:   {strength:.9, trials:7, target:0, randomTarget:0, late:12, links:6},
 };
 
 function selectDeal(list) {
-  const {strength, target, late} = difficulty[level];
+  const {strength, trials, target, randomTarget, late, links} = difficulty[level];
   const graph = blockers(list);
   const supports = new Uint8Array(list.length);
   for (const {above} of graph) for (const id of above) supports[id]++;
-  // Prefer the target number of wins out of ten, avoid forced runs and
+  // Prefer the target number of greedy wins, avoid forced runs and
   // keep tiles covering each other in the final 18 tiles of the solution.
   let best = null;
   for (let attempt = 0; attempt < 8; attempt++) {
     const route = planRoute(list, graph, supports, strength);
     if (!route) continue;
-    const kinds = shuffle(F.map((_, i) => i));
-    // Easy has six doubled and six single pairs. Other levels use all faces.
-    const deck = shuffle(route.map((_,i) => kinds[i % (level === 'easy' ? 12 : F.length)]));
-    const faces = new Uint8Array(list.length);
-    route.forEach(([a,b],i) => { faces[a] = faces[b] = deck[i]; });
+    const {faces, linked} = arrangeFaces(graph, route, links);
     const stats = trial(graph, faces, route);
     if (stats.opening < 2) continue;
     const end = new Set(route.slice(-9).flat());
     let stacked = 0;
     for (const id of end) if (graph[id].above.some(u => end.has(u))) stacked++;
-    let wins = 0;
-    for (let i = 0; i < 10; i++) if (trial(graph, faces)) wins++;
-    const loss = Math.abs(wins-target) + Math.max(0, stats.forced/route.length-.22)*20
+    let wins = 0, randomWins = 0;
+    for (let i = 0; i < trials; i++) {
+      if (trial(graph, faces, null, true)) wins++;
+      if (i < 3 && trial(graph, faces)) randomWins++;
+    }
+    const loss = Math.abs(wins-target) + Math.abs(randomWins-randomTarget)*.3
+      + Math.max(0, links-linked)*.3
+      + Math.max(0, stats.forced/route.length-.22)*20
       + Math.max(0, late-stacked)*.5;
     if (!best || loss < best.loss) best = {loss, route, faces};
-    if (loss === 0 || (attempt >= 3 && best && best.loss <= 1)) break;
+    if (loss === 0 || (attempt >= 3 && best && best.loss <= .5)) break;
   }
   return best;
 }
