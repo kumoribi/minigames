@@ -366,14 +366,130 @@ function showTitle(focusHeading = true) {
   window.scrollTo(0,0);
 }
 
-// Keep the opening a choice. The returned removal order is only needed for tests.
+// Precompute blockers once per shape. Trials only change which tiles remain.
+function blockers(list) {
+  return list.map(t => {
+    const above = [], left = [], right = [];
+    for (const u of list) {
+      if (u.z > t.z && overlap(t, u)) above.push(u.id);
+      if (u.z === t.z && Math.abs(u.y2 - t.y2) < 2) {
+        if (u.x2 === t.x2 - 2) left.push(u.id);
+        if (u.x2 === t.x2 + 2) right.push(u.id);
+      }
+    }
+    return {above, left, right};
+  });
+}
+
+function openTiles(graph, removed, out) {
+  out.length = 0;
+  const present = id => !removed[id];
+  for (let id = 0; id < graph.length; id++) {
+    if (removed[id]) continue;
+    const {above, left, right} = graph[id];
+    if (!above.some(present) && (!left.some(present) || !right.some(present))) out.push(id);
+  }
+}
+
+// Build the solution before assigning faces. Prefer linking separated stacks,
+// especially a tile holding down several others and a distant lower partner.
+function planRoute(list, graph, supports, strength) {
+  const removed = new Uint8Array(list.length);
+  const open = [], route = [];
+  while (route.length * 2 < list.length) {
+    openTiles(graph, removed, open);
+    if (open.length < 2) return null;
+    const a = open[Math.floor(Math.random() * open.length)];
+    const first = list[a];
+    let b, best = -1;
+    for (const id of open) {
+      if (id === a) continue;
+      const other = list[id];
+      const distance = Math.abs(first.x2 - other.x2) + Math.abs(first.y2 - other.y2);
+      const link = (first.z === 0 && supports[id] >= 2) || (other.z === 0 && supports[a] >= 2);
+      const weight = Math.random() + strength * (distance / 24 + (link ? .35 : 0));
+      if (weight > best) { best = weight; b = id; }
+    }
+    route.push([a,b]);
+    removed[a] = removed[b] = 1;
+  }
+  return route;
+}
+
+// Count independent matches along the known route, or play a uniformly
+// random legal pair at each step when the route is omitted.
+function trial(graph, faces, route) {
+  const removed = new Uint8Array(graph.length);
+  const open = [], groups = Array.from({length:F.length}, () => []);
+  let forced = 0, opening = 0;
+  for (let step = 0; step < graph.length / 2; step++) {
+    openTiles(graph, removed, open);
+    for (const group of groups) group.length = 0;
+    let choices = 0, pairs = 0, a, b;
+    for (const id of open) {
+      const group = groups[faces[id]];
+      if (group.length % 2) choices++;
+      if (!route) {
+        for (const other of group) {
+          if (Math.random() * ++pairs < 1) { a = other; b = id; }
+        }
+      }
+      group.push(id);
+    }
+    if (!choices) return null;
+    if (!step) opening = choices;
+    if (choices === 1) forced++;
+    if (route) [a,b] = route[step];
+    removed[a] = removed[b] = 1;
+  }
+  return {opening, forced};
+}
+
+const difficulty = {
+  easy:   {strength:.15, target:8, late:4},
+  normal: {strength:.55, target:2, late:8},
+  hard:   {strength:.9, target:1, late:11},
+};
+
+function selectDeal(list) {
+  const {strength, target, late} = difficulty[level];
+  const graph = blockers(list);
+  const supports = new Uint8Array(list.length);
+  for (const {above} of graph) for (const id of above) supports[id]++;
+  // Prefer the target number of wins out of ten, avoid forced runs and
+  // keep tiles covering each other in the final 18 tiles of the solution.
+  let best = null;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const route = planRoute(list, graph, supports, strength);
+    if (!route) continue;
+    const kinds = shuffle(F.map((_, i) => i));
+    // Easy has six doubled and six single pairs. Other levels use all faces.
+    const deck = shuffle(route.map((_,i) => kinds[i % (level === 'easy' ? 12 : F.length)]));
+    const faces = new Uint8Array(list.length);
+    route.forEach(([a,b],i) => { faces[a] = faces[b] = deck[i]; });
+    const stats = trial(graph, faces, route);
+    if (stats.opening < 2) continue;
+    const end = new Set(route.slice(-9).flat());
+    let stacked = 0;
+    for (const id of end) if (graph[id].above.some(u => end.has(u))) stacked++;
+    let wins = 0;
+    for (let i = 0; i < 10; i++) if (trial(graph, faces)) wins++;
+    const loss = Math.abs(wins-target) + Math.max(0, stats.forced/route.length-.22)*20
+      + Math.max(0, late-stacked)*.5;
+    if (!best || loss < best.loss) best = {loss, route, faces};
+    if (loss === 0 || (attempt >= 3 && best && best.loss <= 1)) break;
+  }
+  return best;
+}
+
 function dealMountain() {
-  let solution;
+  let best;
   do {
-    tiles = positions().map((position, id) => ({ ...position, id, active: true, face: '', revealed: false }));
-    solution = assign(tiles);
-  } while (!solution || availablePairs() < 2);
-  return solution;
+    tiles = positions().map((position, id) => ({...position, id, active:true, revealed:false}));
+    best = selectDeal(tiles);
+  } while (!best);
+  for (const t of tiles) t.face = F[best.faces[t.id]];
+  return best.route;
 }
 
 function newGame() {
@@ -396,7 +512,7 @@ function newGame() {
   clearInterval(timer);
 
   dealMountain();
-  treasure = shuffle(F)[0];
+  treasure = shuffle([...new Set(tiles.map(t => t.face))])[0];
   selected = null;
   history = [];
   score = 0;

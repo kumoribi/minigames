@@ -18,7 +18,7 @@ with sync_playwright() as engine:
         stats = js("""([difficulty,layers]) => {
           level=difficulty;
           const {cols,rows}=CFG[level], shapes=new Set();
-          let opening=0, forced=0, moves=0;
+          let opening=0, forced=0, moves=0, wins=0, covered=0, links=0;
           for(let i=1;i<=500;i++){
             seed=Math.imul(i,2654435761)>>>0;
             const route=dealMountain();
@@ -36,21 +36,44 @@ with sync_playwright() as engine:
               check(!tiles.some(u=>u!==t && u.z===t.z && overlap(u,t)),'collision');
               check(!t.z || tiles.some(u=>u.z===t.z-1 && overlap(u,t)),'support');
             }
+            const copies=F.map(face=>tiles.filter(t=>t.face===face).length);
+            check(level==='easy' ? copies.filter(n=>n===4).length===6 && copies.filter(n=>n===2).length===6
+                                  : copies.every(n=>n===(level==='normal'?4:6)), 'face counts');
             const choices=availablePairs();
             check(choices>=2,'opening');
             opening+=choices;
             for(const [a,b] of route){
               check(a!==b && free(tiles[a]) && free(tiles[b]) && tiles[a].face===tiles[b].face,'illegal pair');
+              const x=tiles[a], y=tiles[b];
+              if(Math.abs(x.x2-y.x2)+Math.abs(x.y2-y.y2)>=6 && (x.z===0)!==(y.z===0)) links++;
+              if(activeTiles().length===18){
+                const rest=activeTiles();
+                covered+=rest.filter(t=>rest.some(u=>u.z>t.z && overlap(t,u))).length;
+              }
               if(availablePairs()===1) forced++;
               moves++;
               tiles[a].active=tiles[b].active=false;
             }
             check(activeTiles().length===0,'unfinished');
+            // Evaluate fresh random moves with the live rules, independent of the selector.
+            tiles.forEach(t=>t.active=true);
+            while(activeTiles().length){
+              const options=[], open=tiles.filter(t=>free(t));
+              for(const a of open) for(const b of open)
+                if(a.id<b.id && a.face===b.face) options.push([a,b]);
+              if(!options.length) break;
+              const [a,b]=options[Math.floor(Math.random()*options.length)];
+              a.active=b.active=false;
+            }
+            if(!activeTiles().length) wins++;
           }
-          return [shapes.size,opening/500,forced/moves];
+          return [shapes.size,opening/500,forced/moves,wins/500,covered/500,links/moves];
         }""", [difficulty,layers])
         print(difficulty, stats, flush=True)
         assert stats[0] > 1 and stats[2] < .35
+        assert stats[4] >= {"easy":4,"normal":6,"hard":8}[difficulty]
+        assert stats[5] >= {"easy":.15,"normal":.30,"hard":.4}[difficulty]
+        assert {"easy":.6,"normal":.1,"hard":.02}[difficulty] < stats[3] < {"easy":.95,"normal":.4,"hard":.22}[difficulty]
     page.reload()
     assert js("new Set(F.map(picture)).size === 18")
     assert js("F.slice(7,10).every(f => picture(f).includes('萬') && !picture(f).includes('万'))")
@@ -80,7 +103,7 @@ with sync_playwright() as engine:
             assert page.locator("#total-score").inner_text() == "0点"
             assert page.locator(".tile").count() == count
             assert js("document.documentElement.scrollWidth <= innerWidth")
-            assert js("availablePairs()>=2 && !locked")
+            assert js("availablePairs()>=2 && !locked && tiles.some(t=>t.face===treasure)")
             assert js("""[...board.querySelectorAll('.free')].every(button=>{
                 const r=button.getBoundingClientRect();
                 return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2).closest('.tile')===button;
