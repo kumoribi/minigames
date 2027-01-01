@@ -14,7 +14,7 @@ with sync_playwright() as engine:
     page.goto(Path(__file__).with_name("index.html").resolve().as_uri())
     js = page.evaluate
     # Replay one guaranteed route through 500 independent deals per difficulty.
-    for difficulty, layers in [('easy',[20,12,4]), ('normal',[36,24,6,5,1]), ('hard',[44,28,20,10,6])]:
+    for difficulty, layers in [('easy',[14,12,6,4]), ('normal',[26,24,12,8,2]), ('hard',[32,30,20,10,8,6,2])]:
         stats = js("""([difficulty,layers]) => {
           level=difficulty;
           const {cols,rows}=CFG[level], shapes=new Set();
@@ -25,10 +25,14 @@ with sync_playwright() as engine:
             const check=(ok,reason)=>{if(!ok) throw Error(level+' '+i+' '+reason)};
             check(tiles.length===layers.reduce((a,b)=>a+b),'count');
             check(layers.every((n,z)=>tiles.filter(t=>t.z===z).length===n),'layers');
-            const base=new Set(tiles.filter(t=>!t.z).map(t=>t.x2+','+t.y2));
-            for(let y=0;y<rows;y++) for(let x=0;x<cols;x++){
-              if((x && x<cols-1)||(y && y<rows-1)) check(base.has(2*x+','+2*y),'base');
+            // Rows can be offset by half a tile. Shared edges count, corners do not.
+            const base=tiles.filter(t=>!t.z);
+            const reached=new Set([base[0]]);
+            for(const t of reached) for(const u of base){
+              const dx=Math.abs(t.x2-u.x2), dy=Math.abs(t.y2-u.y2);
+              if((dx===2 && dy<2)||(dy===2 && dx<2)) reached.add(u);
             }
+            check(reached.size===base.length,'base');
             shapes.add(tiles.map(t=>[t.x2,t.y2,t.z].join(',')).sort().join(';'));
             check(tiles.some(t=>t.x2%2 || t.y2%2),'offset');
             for(const t of tiles){
@@ -142,8 +146,8 @@ with sync_playwright() as engine:
                 return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2).closest('.tile')===button;
             })""")
             assert js("Array.from(document.querySelectorAll('.free')).every(b=>b.querySelector('svg'))")
-            assert page.locator('.tile[data-layer="0"] svg').count() == {"easy":20,"normal":36,"hard":44}[level]
-            assert page.locator('.tile:not([data-layer="0"]) svg').count() == {"easy":8,"normal":18,"hard":32}[level]
+            assert page.locator('.tile[data-layer="0"] svg').count() == {"easy":14,"normal":26,"hard":32}[level]
+            assert page.locator('.tile:not([data-layer="0"]) svg').count() == {"easy":11,"normal":23,"hard":38}[level]
             assert not page.locator(".back svg").count()
             assert js("""[...board.querySelectorAll('.blocked')].every(b=>{
                 const t=tiles[Number(b.dataset.id)];
@@ -156,7 +160,9 @@ with sync_playwright() as engine:
             assert page.locator(".actions button:visible").count() == 3
             assert js("$('#hint').scrollWidth <= $('#hint').clientWidth && $('#hint').scrollHeight <= $('#hint').clientHeight")
             if width == 390:
-                assert page.locator(".tile").first.bounding_box()["width"] >= {"easy":93,"normal":74,"hard":62}[level]
+                tile = page.locator(".tile").first.bounding_box()
+                assert tile["width"] >= {"easy":107,"normal":83,"hard":68}[level]
+                assert tile["height"] >= {"easy":122,"normal":96,"hard":96}[level]
             menu_action("#type-size")
             page.click("#menu-close")
             assert js("document.documentElement.scrollWidth <= innerWidth")
@@ -384,6 +390,34 @@ with sync_playwright() as engine:
                 assert js("$('#blossoms').childElementCount + confetti.childElementCount + effectLayer.childElementCount <= 64")
             page.click('#again')
             assert js("!$('#blossoms').childElementCount && !confetti.childElementCount")
+    # Force full-height and partial rebuilds on a stack with only one free tile.
+    for difficulty in ['easy','normal','hard']:
+        js("""d => {
+            level=d;
+            newGame();
+            const {cols,rows}=CFG[d];
+            const counts=()=>F.map(face=>activeTiles().filter(t=>t.face===face).length).join();
+            for(const n of [totalTiles, totalTiles-2, 10, 2]){
+              tiles.forEach((t,i)=>Object.assign(t,{active:i<n,x2:0,y2:0,z:i,face:F[Math.floor(i/2)%F.length]}));
+              const before=counts();
+              reshuffle();
+              if(counts()!==before) throw Error('shuffle counts');
+              const byRow=new Map();
+              for(const t of activeTiles()){
+                if(t.x2<0 || t.y2<0 || t.x2+2>cols*2 || t.y2+2>rows*2) throw Error('shuffle bounds');
+                const key=t.z*100+t.y2;
+                if(!byRow.has(key)) byRow.set(key,[]);
+                byRow.get(key).push(t);
+              }
+              for(const row of [...byRow.values()].reverse()){
+                while(row.length){
+                  const a=row.shift(), b=row.pop();
+                  if(!b || !free(a) || !free(b) || a.face!==b.face) throw Error('shuffle solution');
+                  a.active=b.active=false;
+                }
+              }
+            }
+        }""", difficulty)
     assert not errors, errors
     browser.close()
     print("PASS")

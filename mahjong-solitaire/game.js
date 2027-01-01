@@ -1,8 +1,8 @@
 const F = ['🀄', '🀅', '🀆', '🀀', '🀁', '🀂', '🀃', '🀇', '🀈', '🀉', '🀐', '🀑', '🀒', '🀙', '🀚', '🀛', '🀢', '🀥'];
 const CFG = {
-  easy: { cols: 6, rows: 4, mult: 1 },
-  normal: { cols: 8, rows: 5, mult: 1.5 },
-  hard: { cols: 8, rows: 6, mult: 2 },
+  easy: { cols: 5.5, rows: 3.5, mult: 1 },
+  normal: { cols: 7, rows: 4.5, mult: 1.5 },
+  hard: { cols: 7, rows: 5.5, mult: 2 },
 };
 const MAX_EFFECTS = 64;
 
@@ -166,31 +166,37 @@ function positions() {
       }
     }
   }
-  block(0, 2, 0, cols-2, 1);
-  block(0, 0, 2, cols, rows-2);
-  block(0, 2, 2*rows-2, cols-2, 1);
-
+  // Stagger rows by half a tile to keep the footprint compact.
   if (level === 'easy') {
-    // Central stairs: 20 + 12 + 4.
-    block(1, 2, 1, 4, 3);
-    block(2, 3, Math.random() < .5 ? 1 : 2, 2, 2);
+    // Stairs: 14 + 12 + 6 + 4.
+    block(0, 1, 0, 4, 1);
+    block(0, 0, 2, 5, 2);
+    block(1, 3, 1, 4, 3);
+    block(2, 2, 2, 3, 2);
+    block(3, 3, Math.random() < .5 ? 1 : 3, 2, 2);
   } else if (level === 'normal') {
-    // The deck spans two piers. Its ends pin the inner edges of both piers.
-    block(1, 1, 1, 3, 4);
-    block(1, 9, 1, 3, 4);
-    const deck = Math.random() < .5 ? 3 : 4;
-    block(2, 2, deck, 6, 1);
-    block(3, 3, deck, 5, 1);
-    block(4, 6, deck, 1, 1);
+    // Bridge: 26 + 24 + 12 + 8 + 2.
+    block(0, 1, 0, 6, 1);
+    block(0, 0, 2, 7, 2);
+    block(0, 1, 6, 6, 1);
+    block(1, 0, 1, 3, 4);
+    block(1, 8, 1, 3, 4);
+    const deck = Math.random() < .5 ? 2 : 3;
+    block(2, 1, deck, 6, 2);
+    block(3, 3, deck+1, 4, 2);
+    block(4, 5, deck+2, 2, 1);
   } else {
-    // Cross a broad base with a long spine and a transverse upper bar.
-    // 44 + 28 + 20 + 10 + 6. The crest pins both rows of the bar.
-    block(1, 1, 1, 7, 4);
-    const spine = Math.random() < .5 ? 3 : 4;
-    block(2, spine, 0, 4, 5);
+    // Crossing ridges: 32 + 30 + 20 + 10 + 8 + 6 + 2.
+    block(0, 1, 0, 6, 1);
+    block(0, 0, 2, 7, 3);
+    block(0, 1, 8, 5, 1);
+    block(1, 0, 0, 6, 5);
+    block(2, 3, 1, 4, 5);
     const bar = Math.random() < .5 ? 3 : 5;
-    block(3, spine-1, bar, 5, 2);
-    block(4, spine, bar, 3, 2);
+    block(3, 2, bar, 5, 2);
+    block(4, 3, bar-1, 4, 2);
+    block(5, 4, bar, 3, 2);
+    block(6, 5, bar+1, 2, 1);
   }
   return result;
 }
@@ -403,7 +409,10 @@ function planRoute(list, graph, supports, strength) {
   while (route.length * 2 < list.length) {
     openTiles(graph, removed, open);
     if (open.length < 2) return null;
-    const a = open[Math.floor(Math.random() * open.length)];
+    // The compact base has fewer tiles to link with the upper ridges.
+    const upper = level === 'hard' && Math.random() < .6 ? open.filter(id => list[id].z > 0) : [];
+    const pool = upper.length ? upper : open;
+    const a = pool[Math.floor(Math.random()*pool.length)];
     const first = list[a];
     let b, best = -1;
     for (const id of open) {
@@ -411,7 +420,8 @@ function planRoute(list, graph, supports, strength) {
       const other = list[id];
       const distance = Math.abs(first.x2 - other.x2) + Math.abs(first.y2 - other.y2);
       const link = (first.z === 0 && supports[id] >= 2) || (other.z === 0 && supports[a] >= 2);
-      const weight = Math.random() + strength * (distance / 24 + (link ? .35 : 0));
+      const distant = level === 'hard' && distance >= 6 && (first.z === 0) !== (other.z === 0);
+      const weight = Math.random() + strength * (distance / 24 + (link ? .35 : 0) + (distant ? 1.1 : 0));
       if (weight > best) { best = weight; b = id; }
     }
     route.push([a,b]);
@@ -916,10 +926,10 @@ function reshuffle() {
   for (let i = 0; i < 24 && !placed; i++) placed = assign(remaining, faces);
   if (!placed) {
     // Rebuild in even rows that can be removed from the outside in.
-    const cols = CFG[level].cols;
-    const rows = CFG[level].rows;
+    const cols = 2 * Math.floor(CFG[level].cols / 2);
+    const rows = Math.floor(CFG[level].rows);
     const size = cols * rows;
-    remaining.forEach((t, i) => Object.assign(t, {x2: 2*(i%cols), y2: 2*Math.floor(i%size/cols), z: Math.floor(i/size)}));
+    remaining.forEach((t, i) => Object.assign(t, {x2: 1 + 2*(i%cols), y2: 2*Math.floor(i%size/cols), z: Math.floor(i/size)}));
     let k = 0;
     for (let i = 0; i < remaining.length; i += cols) {
       const row = remaining.slice(i,i+cols);
